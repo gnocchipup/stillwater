@@ -16,6 +16,7 @@ export default function App() {
   const [settings, setSettings] = useState<AquariumSettings>(() => ({
     ...DEFAULT_SETTINGS,
     stock: { ...DEFAULT_SETTINGS.stock },
+    vegetation: { ...DEFAULT_SETTINGS.vegetation },
   }));
   const [panelOpen, setPanelOpen] = useState(false);
   const [controlsVisible, setControlsVisible] = useState(true);

@@ -41,7 +41,7 @@ export default function FloatingClock({ enabled }: { enabled: boolean }) {
         if (cancelled) return;
         setVisible(false);
         scheduleHidden();
-      }, 6800 + Math.random() * 3200);
+      }, 13000 + Math.random() * 4500);
     };
 
     timeout = window.setTimeout(show, 6500 + Math.random() * 8500);

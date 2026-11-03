@@ -5,6 +5,7 @@ import { patchStandard } from "./shaderChunks";
 import type { SharedFx } from "./shaderChunks";
 import { substrateHeight } from "./terrain";
 import type { HabitatLayout } from "./habitatLayout";
+import type { VegetationKind } from "./types";
 
 type RGB = readonly [number, number, number];
 const hex = (h: string): RGB => [
@@ -15,6 +16,20 @@ const hex = (h: string): RGB => [
 const mix3 = (a: RGB, b: RGB, t: number): RGB => [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t];
 /** sRGB→linear approximation for vertex colours (three expects linear vertex colours). */
 const lin = (c: RGB): RGB => [c[0] ** 2.2, c[1] ** 2.2, c[2] ** 2.2];
+
+/**
+ * Plant groups exposed in the habitat panel, in the order the sliders read.
+ * Every clump built below is tagged with one of these kinds so a slider can thin or
+ * clear a whole group without regrowing the aquascape.
+ */
+export const VEGETATION_GROUPS: ReadonlyArray<{ kind: VegetationKind; label: string; detail: string }> = [
+  { kind: "vallisneria", label: "Vallisneria ribbons", detail: "Tall, twisting background blades" },
+  { kind: "carpet", label: "Carpet grass", detail: "Low runners and foreground hairgrass" },
+  { kind: "rosettes", label: "Sword & crypt rosettes", detail: "Broad, wavy leaves on short stems" },
+  { kind: "stems", label: "Stem plants", detail: "Fine whorled stems and feathery tops" },
+  { kind: "ferns", label: "Ferns", detail: "Delicate pinnate fronds on the banks" },
+  { kind: "anubias", label: "Anubias", detail: "Glossy heart-shaped leaves on the wood" },
+];
 
 class GeoBuilder {
   private readonly pos: number[] = [];
@@ -453,12 +468,22 @@ function plantMaterial(fx: SharedFx, vein: number, glow: number, roughness: numb
 class InstanceSet {
   readonly mesh: THREE.InstancedMesh;
   private n = 0;
+  private full = 0;
   private readonly dummy = new THREE.Object3D();
+  private readonly shuffleRnd: () => number;
 
-  constructor(geometry: THREE.BufferGeometry, material: THREE.Material, private readonly capacity: number, group: THREE.Group) {
+  constructor(
+    geometry: THREE.BufferGeometry,
+    material: THREE.Material,
+    private readonly capacity: number,
+    group: THREE.Group,
+    readonly kind: VegetationKind,
+    seed: number,
+  ) {
     this.mesh = new THREE.InstancedMesh(geometry, material, capacity);
     this.mesh.count = 0;
     this.mesh.frustumCulled = false;
+    this.shuffleRnd = mulberry32(seed ^ 0x6d2b79f5);
     group.add(this.mesh);
   }
 
@@ -474,9 +499,44 @@ class InstanceSet {
   }
 
   finish(): void {
-    this.mesh.count = this.n;
+    this.full = this.n;
+    this.shuffleSlots();
+    this.mesh.count = this.full;
     this.mesh.instanceMatrix.needsUpdate = true;
     if (this.mesh.instanceColor) this.mesh.instanceColor.needsUpdate = true;
+  }
+
+  /**
+   * Randomise slot order once per build. Instances are added bank by bank, so cutting the count
+   * in a shuffled set thins the whole habitat evenly instead of stripping one side first.
+   */
+  private shuffleSlots(): void {
+    if (this.full < 2) return;
+    const a = new THREE.Matrix4();
+    const b = new THREE.Matrix4();
+    const ca = new THREE.Color();
+    const cb = new THREE.Color();
+    const tinted = this.mesh.instanceColor !== null;
+    for (let i = this.full - 1; i > 0; i -= 1) {
+      const j = Math.floor(this.shuffleRnd() * (i + 1));
+      if (i === j) continue;
+      this.mesh.getMatrixAt(i, a);
+      this.mesh.getMatrixAt(j, b);
+      this.mesh.setMatrixAt(i, b);
+      this.mesh.setMatrixAt(j, a);
+      if (tinted) {
+        this.mesh.getColorAt(i, ca);
+        this.mesh.getColorAt(j, cb);
+        this.mesh.setColorAt(i, cb);
+        this.mesh.setColorAt(j, ca);
+      }
+    }
+  }
+
+  /** 0 clears the group, 1 shows everything this layout grew. */
+  applyDensity(density: number): void {
+    const clamped = Math.max(0, Math.min(1, density));
+    this.mesh.count = Math.round(this.full * clamped);
   }
 }
 
@@ -487,6 +547,8 @@ class InstanceSet {
 export interface PlantResult {
   zones: THREE.Vector3[];
   obstacles: SwimObstacle[];
+  /** Thin or clear a plant group without regrowing the habitat. */
+  applyDensity: (densities: Record<VegetationKind, number>) => void;
 }
 
 export function buildPlants(group: THREE.Group, fx: SharedFx, anchors: THREE.Vector3[], layout: HabitatLayout): PlantResult {
@@ -505,35 +567,35 @@ export function buildPlants(group: THREE.Group, fx: SharedFx, anchors: THREE.Vec
     grassClump(11, 7, { width: 0.016, bend: 0.9, radius: 0.16, base: hex("#17401c"), tip: hex("#6aa63f"), minH: 0.6 }),
     grassClump(23, 6, { width: 0.02, bend: 1.0, radius: 0.18, base: hex("#1a4720"), tip: hex("#5c9a3c"), minH: 0.55 }),
     grassClump(37, 8, { width: 0.013, bend: 0.8, radius: 0.15, base: hex("#20451a"), tip: hex("#7fb04a"), minH: 0.65 }),
-  ].map((g) => new InstanceSet(g, grassMat, 14, group));
+  ].map((g, i) => new InstanceSet(g, grassMat, 14, group, "vallisneria", 310 + i));
   const meadow = [
     grassClump(51, 9, { width: 0.022, bend: 0.55, radius: 0.2, base: hex("#24441a"), tip: hex("#74a640"), minH: 0.5 }),
     grassClump(67, 8, { width: 0.026, bend: 0.5, radius: 0.22, base: hex("#1e4a26"), tip: hex("#6aa845"), minH: 0.5 }),
-  ].map((g) => new InstanceSet(g, grassMat, 16, group));
+  ].map((g, i) => new InstanceSet(g, grassMat, 16, group, "carpet", 330 + i));
   const carpet = new InstanceSet(
     grassClump(79, 12, { width: 0.026, bend: 0.4, radius: 0.26, base: hex("#26521a"), tip: hex("#8cbc4c"), minH: 0.45 }),
-    grassMat, 70, group,
+    grassMat, 70, group, "carpet", 344,
   );
-  const swords = [swordRosette(91, 9), swordRosette(103, 11)].map((g) => new InstanceSet(g, swordMat, 8, group));
+  const swords = [swordRosette(91, 9), swordRosette(103, 11)].map((g, i) => new InstanceSet(g, swordMat, 8, group, "rosettes", 360 + i));
   const redStems = [
     stemBunch({ stems: 5, whorls: 15, leafLen: 0.1, leafWid: 0.034, style: "blade", seed: 121, base: hex("#e9e9e9"), tip: hex("#ffffff") }),
     stemBunch({ stems: 6, whorls: 14, leafLen: 0.09, leafWid: 0.03, style: "blade", seed: 133, base: hex("#e9e9e9"), tip: hex("#ffffff") }),
-  ].map((g) => new InstanceSet(g, stemMat, 10, group));
+  ].map((g, i) => new InstanceSet(g, stemMat, 10, group, "stems", 380 + i));
   const greenStems = new InstanceSet(
     stemBunch({ stems: 5, whorls: 12, leafLen: 0.14, leafWid: 0.045, style: "blade", seed: 147, base: hex("#e0e0e0"), tip: hex("#ffffff") }),
-    stemMat, 12, group,
+    stemMat, 12, group, "stems", 396,
   );
   const feathers = [
     stemBunch({ stems: 5, whorls: 18, leafLen: 0.11, leafWid: 0, style: "feather", seed: 161, base: hex("#d8e8c8"), tip: hex("#ffffff") }),
     stemBunch({ stems: 4, whorls: 20, leafLen: 0.12, leafWid: 0, style: "feather", seed: 173, base: hex("#d8e8c8"), tip: hex("#ffffff") }),
-  ].map((g) => new InstanceSet(g, stemMat, 6, group));
-  const anubias = [anubiasPlant(181, 7), anubiasPlant(193, 6)].map((g) => new InstanceSet(g, anubiasMat, 14, group));
+  ].map((g, i) => new InstanceSet(g, stemMat, 6, group, "stems", 410 + i));
+  const anubias = [anubiasPlant(181, 7), anubiasPlant(193, 6)].map((g, i) => new InstanceSet(g, anubiasMat, 14, group, "anubias", 430 + i));
   const crypts = [
     cryptRosette(207, 7, false),
     cryptRosette(219, 9, true),
     cryptRosette(231, 6, false),
-  ].map((g) => new InstanceSet(g, swordMat, 12, group));
-  const ferns = [fernPlant(247, 6), fernPlant(263, 7)].map((g) => new InstanceSet(g, swordMat, 12, group));
+  ].map((g, i) => new InstanceSet(g, swordMat, 12, group, "rosettes", 450 + i));
+  const ferns = [fernPlant(247, 6), fernPlant(263, 7)].map((g, i) => new InstanceSet(g, swordMat, 12, group, "ferns", 470 + i));
 
   const pick = <T,>(items: T[]): T => items[Math.floor(rnd() * items.length)];
   const ground = (x: number, z: number): number => substrateHeight(x, z) - 0.05;
@@ -605,6 +667,13 @@ export function buildPlants(group: THREE.Group, fx: SharedFx, anchors: THREE.Vec
     pick(anubias).add(anchor.x, anchor.y, anchor.z, range(0.5, 0.75), rnd() * Math.PI * 2, 0.3, anubiasTint(color));
   }
 
-  [...vall, ...meadow, carpet, ...swords, ...redStems, greenStems, ...feathers, ...anubias, ...crypts, ...ferns].forEach((set) => set.finish());
-  return { zones, obstacles };
+  const clumps = [...vall, ...meadow, carpet, ...swords, ...redStems, greenStems, ...feathers, ...anubias, ...crypts, ...ferns];
+  clumps.forEach((set) => set.finish());
+  return {
+    zones,
+    obstacles,
+    applyDensity: (densities) => {
+      for (const set of clumps) set.applyDensity(densities[set.kind] ?? 1);
+    },
+  };
 }

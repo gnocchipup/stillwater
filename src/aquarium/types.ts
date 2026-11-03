@@ -21,6 +21,23 @@ export type FishBehaviour =
 export type QualityMode = "auto" | "high" | "balanced" | "eco";
 export type DofQuality = "standard" | "low";
 
+/** Independently adjustable plant groups in the aquascape. */
+export type VegetationKind = "vallisneria" | "carpet" | "rosettes" | "stems" | "ferns" | "anubias";
+
+export const VEGETATION_KINDS: readonly VegetationKind[] = [
+  "vallisneria", "carpet", "rosettes", "stems", "ferns", "anubias",
+];
+
+/** 1 = the habitat exactly as grown; 0 removes that group entirely. */
+export const DEFAULT_VEGETATION: Record<VegetationKind, number> = {
+  vallisneria: 1,
+  carpet: 1,
+  rosettes: 1,
+  stems: 1,
+  ferns: 1,
+  anubias: 1,
+};
+
 export interface SpeciesDefinition {
   id: SpeciesId;
   name: string;
@@ -49,6 +66,7 @@ export interface AquariumSettings {
   caustics: boolean;
   bubbles: boolean;
   plantMotion: boolean;
+  vegetation: Record<VegetationKind, number>;
   audioEnabled: boolean;
   volume: number;
   clockEnabled: boolean;
@@ -98,6 +116,7 @@ export const DEFAULT_SETTINGS: AquariumSettings = {
   caustics: true,
   bubbles: true,
   plantMotion: true,
+  vegetation: { ...DEFAULT_VEGETATION },
   audioEnabled: false,
   volume: 0.35,
   clockEnabled: true,

@@ -50,7 +50,14 @@ transformed.y += sin(uPhase * 0.5 + uBend) * 0.004 * uLen * fq;
 const WAVE_FIN = /* glsl */ `${WAVE_BODY}
 float fe = uv.x;
 transformed.z += sin(uTime * 3.3 + position.x * 9.0 / uLen + uv.y * 17.0 + uBend) * uFlutter * uLen * fe * fe;
-transformed.z += aFlap * sin(uFlapPhase) * uFlapAmp * uLen;
+/*
+ * Paired fins row: both sides sweep backwards together and feather outward from the root
+ * (the phase lag along fe trails the tip). abs() keeps the stroke symmetrical, so the left
+ * and right fins beat in the same direction the way a hovering fish sculls for position.
+ */
+float stroke = sin(uFlapPhase - fe * 1.35);
+transformed.x -= abs(aFlap) * stroke * uFlapAmp * uLen * 1.6;
+transformed.z += aFlap * stroke * uFlapAmp * uLen * 1.15;
 `;
 
 function uniformMap(u: FishUniforms): Record<string, THREE.IUniform> {

@@ -7,8 +7,8 @@ import { buildPlants } from "./plants";
 import { createSharedFx, disposeMaterial, NOISE_GLSL, patchStandard } from "./shaderChunks";
 import type { SharedFx } from "./shaderChunks";
 import { substrateHeight } from "./terrain";
-import { TANK } from "./types";
-import type { AquariumSettings } from "./types";
+import { DEFAULT_VEGETATION, TANK } from "./types";
+import type { AquariumSettings, VegetationKind } from "./types";
 
 interface BubbleState {
   source: number;
@@ -118,6 +118,9 @@ export class AquariumEnvironment {
   private readonly bubbleDummy = new THREE.Object3D();
   private readonly shafts: THREE.Mesh[] = [];
   private habitat: THREE.Group | null = null;
+  /** Re-applies plant-group densities to whichever habitat is currently grown. */
+  private vegetationApplier: ((densities: Record<VegetationKind, number>) => void) | null = null;
+  private vegetation: Record<VegetationKind, number> = { ...DEFAULT_VEGETATION };
   private readonly maxParticles = 380;
   private readonly maxBubbles = 60;
   private particleDensity = 0.65;
@@ -279,6 +282,8 @@ export class AquariumEnvironment {
       }
       this.plantZones.splice(0, this.plantZones.length, ...plants.zones);
       this.obstacles.splice(0, this.obstacles.length, ...hardscape.obstacles, ...plants.obstacles);
+      this.vegetationApplier = plants.applyDensity;
+      plants.applyDensity(this.vegetation);
       if (previous) {
         previous.removeFromParent();
         this.disposeGroup(previous);
@@ -557,6 +562,12 @@ export class AquariumEnvironment {
     this.particleGeometry.setDrawRange(0, count);
   }
 
+  /** Thin or clear individual plant groups without regrowing the aquascape. */
+  setVegetation(densities: Record<VegetationKind, number>): void {
+    this.vegetation = { ...densities };
+    this.vegetationApplier?.(this.vegetation);
+  }
+
   setQuality(quality: "high" | "balanced" | "eco"): void {
     this.qualityFactor = quality === "high" ? 1 : quality === "balanced" ? 0.72 : 0.42;
     this.bubbleLimit = quality === "high" ? 48 : quality === "balanced" ? 32 : 18;
@@ -621,5 +632,6 @@ export class AquariumEnvironment {
     this.shafts.length = 0;
     this.obstacles.length = 0;
     this.plantZones.length = 0;
+    this.vegetationApplier = null;
   }
 }

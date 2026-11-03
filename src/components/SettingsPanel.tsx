@@ -20,8 +20,9 @@ import {
   X,
 } from "lucide-react";
 import { MAX_TOTAL_FISH, SPECIES, totalFish } from "../aquarium/species";
+import { VEGETATION_GROUPS } from "../aquarium/plants";
 import { DEFAULT_SETTINGS } from "../aquarium/types";
-import type { AquariumSettings, DofQuality, EngineStats, QualityMode, SpeciesId } from "../aquarium/types";
+import type { AquariumSettings, DofQuality, EngineStats, QualityMode, SpeciesId, VegetationKind } from "../aquarium/types";
 
 type Tab = "fish" | "environment" | "ambience";
 
@@ -72,6 +73,7 @@ function RangeControl({
   step,
   display,
   disabled = false,
+  hint,
   onChange,
 }: {
   icon: React.ReactNode;
@@ -82,11 +84,12 @@ function RangeControl({
   step: number;
   display: string;
   disabled?: boolean;
+  hint?: string;
   onChange: (value: number) => void;
 }) {
   const progress = ((value - min) / (max - min)) * 100;
   return (
-    <label className={`range-control ${disabled ? "is-disabled" : ""}`}>
+    <label className={`range-control ${disabled ? "is-disabled" : ""}`} title={hint}>
       <span className="control-label">
         <span className="control-name">{icon}{label}</span>
         <span className="control-value">{display}</span>
@@ -145,6 +148,9 @@ export default function SettingsPanel({
   const update = (patch: Partial<AquariumSettings>) => onChange({ ...settings, ...patch });
   const updateStock = (id: SpeciesId, value: number) => {
     onChange({ ...settings, stock: { ...settings.stock, [id]: Math.max(0, value) } });
+  };
+  const updateVegetation = (kind: VegetationKind, value: number) => {
+    onChange({ ...settings, vegetation: { ...settings.vegetation, [kind]: value } });
   };
 
   return (
@@ -234,6 +240,27 @@ export default function SettingsPanel({
               <SettingRow icon={<Waves size={16} />} title="Moving caustics" detail="Soft light patterns across the sand" checked={settings.caustics} onChange={() => update({ caustics: !settings.caustics })} />
               <SettingRow icon={<Sparkles size={16} />} title="Rising bubbles" detail="Intermittent streams from three sources" checked={settings.bubbles} onChange={() => update({ bubbles: !settings.bubbles })} />
               <SettingRow icon={<Leaf size={16} />} title="Plant movement" detail="Gentle current through every leaf" checked={settings.plantMotion} onChange={() => update({ plantMotion: !settings.plantMotion })} />
+            </div>
+            <h3 className="subsection-title">VEGETATION</h3>
+            <div className="control-group vegetation-controls">
+              {VEGETATION_GROUPS.map((group) => {
+                const density = settings.vegetation[group.kind];
+                return (
+                  <RangeControl
+                    key={group.kind}
+                    icon={<Leaf size={15} />}
+                    label={group.label}
+                    hint={group.detail}
+                    value={density}
+                    min={0}
+                    max={1}
+                    step={0.05}
+                    display={density === 0 ? "Cleared" : `${Math.round(density * 100)}%`}
+                    onChange={(value) => updateVegetation(group.kind, value)}
+                  />
+                );
+              })}
+              <p>Each slider thins one plant group across the whole aquascape. 100% is the habitat exactly as it grew; 0% clears that group. Regenerate to grow a new planting plan.</p>
             </div>
             <h3 className="subsection-title">DEPTH OF FIELD</h3>
             <div className="settings-group">

@@ -8,13 +8,13 @@ import { disposeFishGeometries } from "./fishGeometry";
 import { FishShadows } from "./FishShadows";
 import { MAX_TOTAL_FISH, SPECIES } from "./species";
 import { disposeFishTextures } from "./textures";
-import { DEFAULT_SETTINGS } from "./types";
+import { DEFAULT_SETTINGS, VEGETATION_KINDS } from "./types";
 import type { AquariumSettings, EngineStats, QualityMode, SpeciesId } from "./types";
 
 type ActualQuality = EngineStats["quality"];
 
 function cloneSettings(settings: AquariumSettings): AquariumSettings {
-  return { ...settings, stock: { ...settings.stock } };
+  return { ...settings, stock: { ...settings.stock }, vegetation: { ...settings.vegetation } };
 }
 
 export class AquariumEngine {
@@ -113,6 +113,7 @@ export class AquariumEngine {
     this.scene.add(this.rimLight);
 
     this.environment = new AquariumEnvironment(reducedMotion);
+    this.environment.setVegetation(this.settings.vegetation);
     this.scene.add(this.environment.group);
     this.scene.add(this.shadows.mesh);
     this.fishContext = {
@@ -271,6 +272,9 @@ export class AquariumEngine {
       this.qualityMode = settings.quality;
       this.goodSamples = 0;
       this.applyQuality(settings.quality === "auto" ? this.actualQuality : settings.quality);
+    }
+    if (VEGETATION_KINDS.some((kind) => previous.vegetation[kind] !== settings.vegetation[kind])) {
+      this.environment.setVegetation(settings.vegetation);
     }
     if (previous.dofQuality !== settings.dofQuality || previous.dofEnabled !== settings.dofEnabled || (previous.dofIntensity === 0) !== (settings.dofIntensity === 0)) {
       this.depthOfField.resize(settings, this.actualQuality);
