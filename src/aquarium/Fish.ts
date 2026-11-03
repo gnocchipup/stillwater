@@ -1,0 +1,413 @@
+import * as THREE from "three";
+import { FIN_FLUTTER, getFishGeometry } from "./fishGeometry";
+import { createBodyMaterial, createFinMaterial, createFishUniforms } from "./fishMaterials";
+import type { FishUniforms } from "./fishMaterials";
+import { SPECIES_BY_ID } from "./species";
+import { substrateHeight } from "./terrain";
+import { getFishTextures, VARIANT_COUNT } from "./textures";
+import { TANK } from "./types";
+import type { FishBehaviour, SpeciesDefinition, SpeciesId } from "./types";
+
+export interface SwimObstacle {
+  position: THREE.Vector3;
+  radius: number;
+}
+
+export interface FishUpdateContext {
+  dt: number;
+  realDt: number;
+  elapsed: number;
+  fish: Fish[];
+  plantZones: THREE.Vector3[];
+  obstacles: SwimObstacle[];
+  reducedMotion: boolean;
+}
+
+const UP = new THREE.Vector3(0, 1, 0);
+const FORWARD = new THREE.Vector3(1, 0, 0);
+let nextFishId = 1;
+
+/** Global size multiplier so fish read clearly against the large aquascape. */
+const FISH_SCALE = 1.3;
+
+/** Tail-beat tempo per species (larger, calmer fish beat more slowly). */
+const BEAT: Record<SpeciesId, number> = {
+  neon: 1, guppy: 1, betta: 0.72, angelfish: 0.6, goldfish: 0.7, danio: 1.2, corydoras: 0.85,
+};
+
+function random(min: number, max: number): number {
+  return min + Math.random() * (max - min);
+}
+
+function clamp(value: number, min: number, max: number): number {
+  return Math.max(min, Math.min(max, value));
+}
+
+export class Fish {
+  readonly id = nextFishId++;
+  readonly species: SpeciesId;
+  readonly definition: SpeciesDefinition;
+  readonly root = new THREE.Group();
+  readonly position = new THREE.Vector3();
+  readonly destination = new THREE.Vector3();
+  readonly direction = new THREE.Vector3(1, 0, 0);
+  readonly velocity = new THREE.Vector3();
+
+  navigationSeed = (Math.random() * 0xffffffff) >>> 0;
+  nextTriggerInterval = random(60, 300);
+  behaviour: FishBehaviour = "explore";
+  removing = false;
+  readyToDispose = false;
+
+  private readonly rig = new THREE.Group();
+  private readonly bodyMaterial: THREE.MeshStandardMaterial;
+  private readonly finMaterial: THREE.MeshStandardMaterial;
+  private readonly uniforms: FishUniforms;
+  private readonly desiredDirection = new THREE.Vector3(1, 0, 0);
+  private readonly toDestination = new THREE.Vector3();
+  private readonly avoidance = new THREE.Vector3();
+  private readonly scratch = new THREE.Vector3();
+  private readonly axisY = new THREE.Vector3();
+  private readonly axisZ = new THREE.Vector3();
+  private readonly orientationMatrix = new THREE.Matrix4();
+  private readonly targetQuaternion = new THREE.Quaternion();
+  private readonly size: number;
+  private readonly floorClearance: number;
+  private readonly bendPhase = random(0, Math.PI * 2);
+  private triggerElapsed = 0;
+  private stateTimer = random(3, 13);
+  private speed: number;
+  private targetSpeed: number;
+  private cruiseMultiplier = random(0.82, 1.18);
+  private turnMultiplier = random(0.85, 1.18);
+  private swimPhase = random(0, Math.PI * 2);
+  private hoverPhase = random(0, Math.PI * 2);
+  private bank = 0;
+  private turnBend = 0;
+  private lastYaw = 0;
+  private age = 0;
+  private removalAge = 0;
+  private reducedMotion = false;
+
+  constructor(species: SpeciesId) {
+    this.species = species;
+    this.definition = SPECIES_BY_ID[species];
+    this.size = FISH_SCALE * (1 + random(-this.definition.sizeVariation, this.definition.sizeVariation));
+    this.floorClearance = species === "corydoras" ? 0.17 : 0.55;
+    this.speed = this.definition.cruiseSpeed * random(0.45, 1.05);
+    this.targetSpeed = this.speed;
+    this.root.name = `${this.definition.name} ${this.id}`;
+    this.root.add(this.rig);
+
+    // Geometry and textures are shared per species/variant; only light-weight materials are per fish
+    // because each fish animates its own swim wave through its own uniforms.
+    const geometry = getFishGeometry(this.definition);
+    const variant = Math.floor(Math.random() * VARIANT_COUNT[species]);
+    const textures = getFishTextures(species, variant);
+    this.uniforms = createFishUniforms(this.definition.length, FIN_FLUTTER[species], this.bendPhase);
+    this.bodyMaterial = createBodyMaterial(textures, this.uniforms, random(0.9, 1.06));
+    this.finMaterial = createFinMaterial(textures, this.uniforms);
+
+    const body = new THREE.Mesh(geometry.body, this.bodyMaterial);
+    body.renderOrder = 2;
+    const eyes = new THREE.Mesh(geometry.eyes, textures.eyeMaterial);
+    eyes.renderOrder = 2;
+    const fins = new THREE.Mesh(geometry.fins, this.finMaterial);
+    fins.renderOrder = 3;
+    this.rig.add(body, eyes, fins);
+
+    this.position.set(
+      random(TANK.minX + 1, TANK.maxX - 1),
+      random(this.definition.preferredDepth[0], this.definition.preferredDepth[1]),
+      random(TANK.minZ + 0.5, TANK.maxZ - 0.5),
+    );
+    if (species === "corydoras") {
+      this.position.y = substrateHeight(this.position.x, this.position.z) + this.floorClearance;
+    }
+    this.position.y = Math.max(this.position.y, substrateHeight(this.position.x, this.position.z) + this.floorClearance);
+    this.root.position.copy(this.position);
+    this.direction.set(random(-1, 1), random(-0.25, 0.25), random(-1, 1)).normalize();
+    this.desiredDirection.copy(this.direction);
+    this.lastYaw = Math.atan2(-this.direction.z, this.direction.x);
+    this.root.scale.setScalar(0.01);
+    this.chooseBehaviour(true);
+    this.updateOrientation(1);
+  }
+
+  private seededRandom(): number {
+    this.navigationSeed = (Math.imul(this.navigationSeed, 1664525) + 1013904223) >>> 0;
+    return this.navigationSeed / 4294967296;
+  }
+
+  private weightedBehaviour(): FishBehaviour {
+    const entries = Object.entries(this.definition.behaviourWeights) as Array<[FishBehaviour, number]>;
+    const total = entries.reduce((sum, entry) => sum + entry[1], 0);
+    let roll = this.seededRandom() * total;
+    for (const [behaviour, weight] of entries) {
+      roll -= weight;
+      if (roll <= 0) return behaviour;
+    }
+    return "explore";
+  }
+
+  private groundClearance(): number {
+    return this.species === "corydoras" ? 0.19 : 0.65;
+  }
+
+  private randomDestination(far = false): void {
+    const depths = this.definition.preferredDepth;
+    let minX = TANK.minX + 0.65;
+    let maxX = TANK.maxX - 0.65;
+    if (far) {
+      if (this.position.x > 0) maxX = -1;
+      else minX = 1;
+    }
+    this.destination.set(
+      minX + this.seededRandom() * (maxX - minX),
+      depths[0] + this.seededRandom() * (depths[1] - depths[0]),
+      TANK.minZ + 0.45 + this.seededRandom() * (TANK.maxZ - TANK.minZ - 0.9),
+    );
+    this.destination.y = Math.max(
+      this.destination.y,
+      substrateHeight(this.destination.x, this.destination.z) + this.groundClearance(),
+    );
+  }
+
+  private chooseBehaviour(initial = false, plantZones: THREE.Vector3[] = []): void {
+    if (!initial) this.navigationSeed = (Math.random() * 0xffffffff) >>> 0;
+    this.behaviour = this.weightedBehaviour();
+    this.cruiseMultiplier = random(0.78, 1.22);
+    this.turnMultiplier = random(0.82, 1.22);
+    const cruise = this.definition.cruiseSpeed * this.cruiseMultiplier;
+
+    switch (this.behaviour) {
+      case "hover":
+        this.stateTimer = random(3.5, 9);
+        this.targetSpeed = this.definition.minSpeed;
+        this.destination.copy(this.position).add(this.scratch.set(random(-0.3, 0.3), random(-0.15, 0.15), random(-0.3, 0.3)));
+        break;
+      case "pause":
+        this.stateTimer = random(1.5, 4.5);
+        this.targetSpeed = 0;
+        this.destination.copy(this.position);
+        break;
+      case "rest":
+        this.stateTimer = random(6, 15);
+        this.targetSpeed = 0;
+        this.destination.copy(this.position);
+        this.destination.y = substrateHeight(this.position.x, this.position.z) + 0.18;
+        break;
+      case "dart":
+        this.stateTimer = random(2.2, 5.5);
+        this.targetSpeed = random(this.definition.maxSpeed * 0.7, this.definition.maxSpeed);
+        this.randomDestination(true);
+        if (this.species === "corydoras" && Math.random() < 0.45) this.destination.y = random(0.5, 3.3);
+        break;
+      case "depth":
+        this.stateTimer = random(5, 12);
+        this.targetSpeed = cruise * 0.65;
+        this.destination.copy(this.position);
+        this.destination.y = random(this.definition.preferredDepth[0], this.definition.preferredDepth[1]);
+        this.destination.x = clamp(this.position.x + random(-2, 2), TANK.minX + 0.6, TANK.maxX - 0.6);
+        this.destination.y = Math.max(
+          this.destination.y,
+          substrateHeight(this.destination.x, this.destination.z) + this.groundClearance(),
+        );
+        break;
+      case "turn":
+        this.stateTimer = random(3, 7);
+        this.targetSpeed = cruise * 0.55;
+        this.destination.copy(this.position).add(this.scratch.set(-this.direction.z, random(-0.25, 0.25), this.direction.x).multiplyScalar(random(1.2, 2.8)));
+        this.clampDestination();
+        break;
+      case "plant": {
+        this.stateTimer = random(6, 15);
+        this.targetSpeed = cruise * random(0.35, 0.65);
+        if (plantZones.length > 0) {
+          const zone = plantZones[Math.floor(this.seededRandom() * plantZones.length)];
+          this.destination.copy(zone).add(this.scratch.set(random(-0.8, 0.8), random(0.25, 1.6), random(-0.5, 0.5)));
+          this.destination.y = clamp(this.destination.y, this.definition.preferredDepth[0], this.definition.preferredDepth[1]);
+          this.clampDestination();
+        } else this.randomDestination();
+        break;
+      }
+      case "graze":
+        this.stateTimer = random(5, 13);
+        this.targetSpeed = cruise * random(0.25, 0.55);
+        this.randomDestination();
+        this.destination.y =
+          substrateHeight(this.destination.x, this.destination.z) + (this.species === "corydoras" ? random(0.17, 0.24) : random(0.55, 0.72));
+        break;
+      case "explore":
+        this.stateTimer = random(6, 16);
+        this.targetSpeed = cruise * random(0.75, 1.12);
+        this.randomDestination();
+        break;
+    }
+    if (initial) this.stateTimer *= random(0.45, 1);
+  }
+
+  private clampDestination(): void {
+    this.destination.set(
+      clamp(this.destination.x, TANK.minX + 0.35, TANK.maxX - 0.35),
+      clamp(this.destination.y, TANK.minY + 0.1, TANK.maxY - 0.25),
+      clamp(this.destination.z, TANK.minZ + 0.3, TANK.maxZ - 0.3),
+    );
+  }
+
+  private majorTrigger(plantZones: THREE.Vector3[]): void {
+    this.navigationSeed = (Math.random() * 0xffffffff) >>> 0;
+    this.nextTriggerInterval = random(60, 300);
+    this.triggerElapsed = 0;
+    this.chooseBehaviour(false, plantZones);
+    if (Math.random() < 0.18) {
+      this.targetSpeed = 0;
+      this.stateTimer = Math.max(this.stateTimer, random(1.2, 3.5));
+    }
+  }
+
+  private steer(context: FishUpdateContext): void {
+    this.toDestination.copy(this.destination).sub(this.position);
+    const distance = this.toDestination.length();
+    if (distance > 0.0001) this.desiredDirection.copy(this.toDestination).multiplyScalar(1 / distance);
+    else this.desiredDirection.copy(this.direction);
+    this.avoidance.set(0, 0, 0);
+
+    const margin = 0.85;
+    if (this.position.x < TANK.minX + margin) this.avoidance.x += (TANK.minX + margin - this.position.x) * 2.2;
+    if (this.position.x > TANK.maxX - margin) this.avoidance.x -= (this.position.x - TANK.maxX + margin) * 2.2;
+    const grounded = this.species === "corydoras" || this.behaviour === "graze" || this.behaviour === "rest";
+    const floorHere = substrateHeight(this.position.x, this.position.z) + this.floorClearance + (grounded ? 0 : 0.3);
+    if (this.position.y < floorHere) this.avoidance.y += (floorHere - this.position.y) * 2.5;
+    if (this.position.y > TANK.maxY - margin) this.avoidance.y -= (this.position.y - TANK.maxY + margin) * 2.5;
+    if (this.position.z < TANK.minZ + margin * 0.55) this.avoidance.z += (TANK.minZ + margin * 0.55 - this.position.z) * 2.6;
+    if (this.position.z > TANK.maxZ - margin * 0.55) this.avoidance.z -= (this.position.z - TANK.maxZ + margin * 0.55) * 2.6;
+
+    for (const obstacle of context.obstacles) {
+      this.scratch.copy(this.position).sub(obstacle.position);
+      const distanceSq = this.scratch.lengthSq();
+      const range = obstacle.radius + this.definition.length * this.size + 0.45;
+      if (distanceSq < range * range && distanceSq > 0.0001) {
+        const distanceToObstacle = Math.sqrt(distanceSq);
+        this.avoidance.addScaledVector(this.scratch, (1 - distanceToObstacle / range) * 2.8 / distanceToObstacle);
+      }
+    }
+
+    const personalSpace = this.species === "betta" ? 1.15 : this.species === "angelfish" ? 0.8 : 0.52;
+    for (const other of context.fish) {
+      if (other === this || other.removing) continue;
+      this.scratch.copy(this.position).sub(other.position);
+      const distanceSq = this.scratch.lengthSq();
+      const range = personalSpace + (this.definition.length + other.definition.length) * 0.18;
+      if (distanceSq < range * range && distanceSq > 0.00001) {
+        const distanceToOther = Math.sqrt(distanceSq);
+        this.avoidance.addScaledVector(this.scratch, (1 - distanceToOther / range) * 1.7 / distanceToOther);
+      }
+    }
+
+    this.desiredDirection.add(this.avoidance);
+    if (this.desiredDirection.lengthSq() < 0.0001) this.desiredDirection.copy(this.direction);
+    else this.desiredDirection.normalize();
+    if (this.behaviour === "rest") {
+      this.targetSpeed = Math.abs(this.position.y - this.destination.y) > 0.16 ? this.definition.minSpeed : 0;
+    }
+    if (distance < 0.42 && this.behaviour !== "hover" && this.behaviour !== "pause" && this.behaviour !== "rest") {
+      this.stateTimer = 0;
+    }
+  }
+
+  private updateOrientation(dt: number): void {
+    this.scratch.copy(this.direction).normalize();
+    this.axisZ.crossVectors(this.scratch, UP);
+    if (this.axisZ.lengthSq() < 0.001) this.axisZ.crossVectors(this.scratch, FORWARD);
+    this.axisZ.normalize();
+    this.axisY.crossVectors(this.axisZ, this.scratch).normalize();
+    this.orientationMatrix.makeBasis(this.scratch, this.axisY, this.axisZ);
+    this.targetQuaternion.setFromRotationMatrix(this.orientationMatrix);
+    const turnSmoothing = 1 - Math.exp(-this.definition.turnRate * this.turnMultiplier * dt);
+    this.root.quaternion.slerp(this.targetQuaternion, turnSmoothing);
+  }
+
+  update(context: FishUpdateContext): void {
+    const dt = Math.min(context.dt, 0.05);
+    this.age += dt;
+    this.reducedMotion = context.reducedMotion;
+    if (this.removing) {
+      this.removalAge += dt;
+      const scale = this.size * Math.max(0, 1 - this.removalAge / 0.65);
+      this.root.scale.setScalar(scale);
+      if (this.removalAge >= 0.65) this.readyToDispose = true;
+    } else {
+      const appear = 1 - Math.exp(-this.age * 3.2);
+      this.root.scale.setScalar(this.size * appear);
+      this.triggerElapsed += Math.min(context.realDt, 0.08);
+      this.stateTimer -= dt;
+      if (this.triggerElapsed >= this.nextTriggerInterval) this.majorTrigger(context.plantZones);
+      if (this.stateTimer <= 0) this.chooseBehaviour(false, context.plantZones);
+      this.steer(context);
+    }
+
+    const directionSmoothing = 1 - Math.exp(-this.definition.turnRate * this.turnMultiplier * dt);
+    if (!this.removing) this.direction.lerp(this.desiredDirection, directionSmoothing).normalize();
+    this.speed += (this.targetSpeed - this.speed) * (1 - Math.exp(-1.65 * dt));
+    this.velocity.copy(this.direction).multiplyScalar(this.speed);
+    if (!this.removing) this.position.addScaledVector(this.velocity, dt);
+    this.position.set(
+      clamp(this.position.x, TANK.minX, TANK.maxX),
+      clamp(this.position.y, TANK.minY, TANK.maxY),
+      clamp(this.position.z, TANK.minZ, TANK.maxZ),
+    );
+    const ground = substrateHeight(this.position.x, this.position.z) + this.floorClearance;
+    if (this.position.y < ground) this.position.y = ground;
+    this.root.position.copy(this.position);
+    this.updateOrientation(dt);
+
+    const yaw = Math.atan2(-this.direction.z, this.direction.x);
+    let yawDelta = yaw - this.lastYaw;
+    if (yawDelta > Math.PI) yawDelta -= Math.PI * 2;
+    if (yawDelta < -Math.PI) yawDelta += Math.PI * 2;
+    this.lastYaw = yaw;
+    const yawRate = dt > 0 ? yawDelta / dt : 0;
+    this.bank += (clamp(-yawDelta * 2.2, -0.32, 0.32) - this.bank) * (1 - Math.exp(-3 * dt));
+    this.turnBend += (clamp(-yawRate * 0.1, -0.26, 0.26) - this.turnBend) * (1 - Math.exp(-4 * dt));
+    this.rig.rotation.x = this.bank;
+    this.hoverPhase += dt * 0.8;
+    this.rig.position.y = Math.sin(this.hoverPhase + this.bendPhase) * 0.018 * (this.reducedMotion ? 0.35 : 1);
+
+    // Procedural swim animation: one travelling body wave plus fin flutter, all in the vertex shader.
+    const u = this.uniforms;
+    const speedRatio = clamp(this.speed / this.definition.maxSpeed, 0, 1);
+    const idle = this.behaviour === "hover" || this.behaviour === "pause" || this.behaviour === "rest";
+    const strokeRate = (idle ? 2.2 : 3.4 + speedRatio * 9.5) * BEAT[this.species];
+    this.swimPhase += dt * strokeRate * (this.reducedMotion ? 0.65 : 1);
+    u.uPhase.value = this.swimPhase;
+    u.uAmp.value = (0.04 + speedRatio * 0.075) * (this.reducedMotion ? 0.7 : 1);
+    u.uTurn.value = this.turnBend;
+    u.uTime.value += dt;
+    u.uFlapPhase.value += dt * (this.speed < 0.15 ? 7 : 4 + speedRatio * 3);
+    u.uFlapAmp.value = (this.speed < 0.15 ? 0.05 : 0.026 + speedRatio * 0.012) * (this.reducedMotion ? 0.6 : 1);
+  }
+
+  /** Debug helper: place the fish at a fixed pose with a given swim phase (used by ?debug=lineup). */
+  debugPose(x: number, y: number, z: number, yaw: number, phase: number): void {
+    this.age = 10;
+    this.position.set(x, y, z);
+    this.root.position.copy(this.position);
+    this.root.rotation.set(0, yaw, 0);
+    this.root.scale.setScalar(this.size);
+    this.uniforms.uPhase.value = phase;
+    this.uniforms.uAmp.value = 0.07;
+    this.uniforms.uFlapPhase.value = phase * 0.7;
+  }
+
+  beginRemoval(): void {
+    this.removing = true;
+    this.targetSpeed = Math.min(this.targetSpeed, 0.2);
+  }
+
+  dispose(): void {
+    this.root.removeFromParent();
+    this.bodyMaterial.dispose();
+    this.finMaterial.dispose();
+  }
+}

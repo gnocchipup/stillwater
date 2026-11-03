@@ -1,0 +1,405 @@
+import * as THREE from "three";
+import { AquariumEnvironment } from "./Environment";
+import { BubbleAudio } from "./BubbleAudio";
+import { DepthOfField } from "./DepthOfField";
+import { Fish } from "./Fish";
+import type { FishUpdateContext } from "./Fish";
+import { disposeFishGeometries } from "./fishGeometry";
+import { FishShadows } from "./FishShadows";
+import { MAX_TOTAL_FISH, SPECIES } from "./species";
+import { disposeFishTextures } from "./textures";
+import { DEFAULT_SETTINGS } from "./types";
+import type { AquariumSettings, EngineStats, QualityMode, SpeciesId } from "./types";
+
+type ActualQuality = EngineStats["quality"];
+
+function cloneSettings(settings: AquariumSettings): AquariumSettings {
+  return { ...settings, stock: { ...settings.stock } };
+}
+
+export class AquariumEngine {
+  private readonly container: HTMLElement;
+  private readonly renderer: THREE.WebGLRenderer;
+  private readonly depthOfField: DepthOfField;
+  private readonly scene = new THREE.Scene();
+  private readonly camera = new THREE.PerspectiveCamera(40, 1, 0.1, 90);
+  private readonly environment: AquariumEnvironment;
+  private readonly shadows = new FishShadows(MAX_TOTAL_FISH + 8);
+  private readonly fishGroup = new THREE.Group();
+  private readonly fish: Fish[] = [];
+  private readonly audio = new BubbleAudio();
+  private readonly resizeObserver: ResizeObserver;
+  private readonly reducedMotion: boolean;
+  private readonly cameraTarget = new THREE.Vector3(0, -0.2, 0);
+  private readonly hemisphere: THREE.HemisphereLight;
+  private readonly keyLight: THREE.DirectionalLight;
+  private readonly fillLight: THREE.PointLight;
+  private readonly rimLight: THREE.PointLight;
+  private readonly envTarget: THREE.WebGLRenderTarget;
+  private readonly onStats?: (stats: EngineStats) => void;
+  private readonly fishContext: FishUpdateContext;
+  private readonly lineup: { yaw: number; distance: number; cx: number; cy: number } | null;
+  /** Debug only (?still=N): stop rendering after N frames so a screenshot can be taken on slow software GL. */
+  private readonly maxFrames: number;
+  private frameCount = 0;
+  private settings = cloneSettings(DEFAULT_SETTINGS);
+  private animationFrame: number | null = null;
+  private lastFrameTime = 0;
+  private elapsed = 0;
+  private visible = true;
+  private disposed = false;
+  private actualQuality: ActualQuality = "high";
+  private qualityMode: QualityMode = "auto";
+  private statsTime = 0;
+  private statsFrames = 0;
+  private warmup = 0;
+  private goodSamples = 0;
+  private baseDistance = 16;
+
+  constructor(
+    container: HTMLElement,
+    initialSettings: AquariumSettings,
+    reducedMotion: boolean,
+    onStats?: (stats: EngineStats) => void,
+  ) {
+    this.container = container;
+    this.onStats = onStats;
+    this.reducedMotion = reducedMotion;
+    this.settings = cloneSettings(initialSettings);
+    this.qualityMode = initialSettings.quality;
+    this.actualQuality = reducedMotion || navigator.hardwareConcurrency <= 4 ? "balanced" : "high";
+
+    const params = new URLSearchParams(window.location.search);
+    this.lineup =
+      params.get("debug") === "lineup"
+        ? { yaw: Number(params.get("yaw") ?? 0), distance: Number(params.get("dist") ?? 10), cx: Number(params.get("cx") ?? 0), cy: Number(params.get("cy") ?? 0) }
+        : null;
+
+    this.maxFrames = Number(params.get("still") ?? 0);
+
+    this.renderer = new THREE.WebGLRenderer({
+      antialias: true,
+      alpha: false,
+      powerPreference: "high-performance",
+      stencil: false,
+    });
+    this.renderer.outputColorSpace = THREE.SRGBColorSpace;
+    this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    this.renderer.toneMappingExposure = 0.95;
+    this.renderer.setClearColor(0x03191d, 1);
+    this.renderer.domElement.setAttribute("aria-label", "A living procedural freshwater aquarium");
+    this.renderer.domElement.setAttribute("role", "img");
+    this.renderer.domElement.className = "aquarium-canvas";
+    this.container.appendChild(this.renderer.domElement);
+    this.depthOfField = new DepthOfField(this.renderer);
+
+    this.scene.background = new THREE.Color("#04222a");
+    this.scene.fog = new THREE.FogExp2("#0b4a55", 0.026);
+
+    this.envTarget = this.createEnvironmentMap();
+    this.scene.environment = this.envTarget.texture;
+    this.scene.environmentIntensity = 0.55;
+
+    this.hemisphere = new THREE.HemisphereLight("#a8e8e0", "#2a3b2d", 0.85);
+    this.scene.add(this.hemisphere);
+    this.keyLight = new THREE.DirectionalLight("#e4fff2", 2.3);
+    this.keyLight.position.set(-4, 9, 7);
+    this.scene.add(this.keyLight);
+    this.fillLight = new THREE.PointLight("#5fc3cc", 22, 28, 1.7);
+    this.fillLight.position.set(6, 2.8, 5.5);
+    this.scene.add(this.fillLight);
+    this.rimLight = new THREE.PointLight("#4f86bc", 13, 26, 1.8);
+    this.rimLight.position.set(-7, 1.5, -0.5);
+    this.scene.add(this.rimLight);
+
+    this.environment = new AquariumEnvironment(reducedMotion);
+    this.scene.add(this.environment.group);
+    this.scene.add(this.shadows.mesh);
+    this.fishContext = {
+      dt: 0,
+      realDt: 0,
+      elapsed: 0,
+      fish: this.fish,
+      plantZones: this.environment.plantZones,
+      obstacles: this.environment.obstacles,
+      reducedMotion,
+    };
+    this.fishGroup.name = "Independently controlled fish";
+    this.scene.add(this.fishGroup);
+
+    this.applyQuality(this.qualityMode === "auto" ? this.actualQuality : this.qualityMode);
+    if (this.lineup) {
+      for (const species of SPECIES) this.addFish(species.id);
+    } else {
+      this.syncAllFish();
+    }
+    this.applySettings(false);
+
+    this.resizeObserver = new ResizeObserver(() => this.resize());
+    this.resizeObserver.observe(this.container);
+    document.addEventListener("visibilitychange", this.handleVisibility);
+    this.resize();
+    this.start();
+  }
+
+  /** A soft underwater image-based light: bright surface above, dim teal horizon, dark bed below. */
+  private createEnvironmentMap(): THREE.WebGLRenderTarget {
+    const pmrem = new THREE.PMREMGenerator(this.renderer);
+    const envScene = new THREE.Scene();
+    const sky = new THREE.Mesh(
+      new THREE.SphereGeometry(10, 32, 20),
+      new THREE.ShaderMaterial({
+        side: THREE.BackSide,
+        vertexShader: "varying vec3 vP; void main() { vP = position; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }",
+        fragmentShader: `varying vec3 vP;
+          void main() {
+            float h = normalize(vP).y;
+            vec3 top = vec3(0.6, 1.0, 0.98);
+            vec3 mid = vec3(0.09, 0.4, 0.46);
+            vec3 bot = vec3(0.03, 0.12, 0.1);
+            vec3 c = h > 0.0 ? mix(mid, top, pow(h, 0.65)) : mix(mid, bot, pow(-h, 0.55));
+            gl_FragColor = vec4(c, 1.0);
+          }`,
+      }),
+    );
+    envScene.add(sky);
+    const panelMaterial = new THREE.MeshBasicMaterial({ color: new THREE.Color(9, 9, 8), side: THREE.DoubleSide });
+    const panel = new THREE.Mesh(new THREE.PlaneGeometry(7, 3.5), panelMaterial);
+    panel.position.set(-3, 8, 3);
+    panel.lookAt(0, 0, 0);
+    const strip = new THREE.Mesh(new THREE.PlaneGeometry(1.6, 6), panelMaterial);
+    strip.position.set(6, 3, 5);
+    strip.lookAt(0, 0, 0);
+    envScene.add(panel, strip);
+    const target = pmrem.fromScene(envScene, 0.035);
+    envScene.traverse((object) => {
+      if (object instanceof THREE.Mesh) {
+        object.geometry.dispose();
+        (object.material as THREE.Material).dispose();
+      }
+    });
+    pmrem.dispose();
+    return target;
+  }
+
+  private readonly handleVisibility = (): void => {
+    this.visible = !document.hidden;
+    this.audio.setVisible(this.visible);
+    if (this.visible) {
+      this.lastFrameTime = performance.now();
+      this.start();
+    } else {
+      this.stop();
+    }
+  };
+
+  private resize(): void {
+    if (this.disposed) return;
+    const width = Math.max(1, this.container.clientWidth);
+    const height = Math.max(1, this.container.clientHeight);
+    const aspect = width / height;
+    this.camera.aspect = aspect;
+    const tangent = Math.tan(THREE.MathUtils.degToRad(this.camera.fov * 0.5));
+    // Frame the middle of the tank so the glass front is just out of view and the aquarium feels immersive.
+    const verticalDistance = 5.3 / tangent;
+    const horizontalDistance = 9.1 / (tangent * aspect);
+    this.baseDistance = Math.max(verticalDistance, horizontalDistance) + 0.7;
+    this.camera.position.set(0, 0.05, this.baseDistance);
+    this.camera.updateProjectionMatrix();
+    this.renderer.setSize(width, height, false);
+    this.depthOfField.resize(this.settings, this.actualQuality);
+  }
+
+  private applyQuality(quality: ActualQuality): void {
+    this.actualQuality = quality;
+    const deviceRatio = window.devicePixelRatio || 1;
+    const ratio = quality === "high" ? Math.min(deviceRatio, 1.75) : quality === "balanced" ? Math.min(deviceRatio, 1.25) : 1;
+    this.renderer.setPixelRatio(ratio);
+    this.environment.setQuality(quality);
+    this.resize();
+  }
+
+  private addFish(species: SpeciesId): void {
+    const fish = new Fish(species);
+    this.fish.push(fish);
+    this.fishGroup.add(fish.root);
+  }
+
+  private syncSpecies(species: SpeciesId, desiredCount: number): void {
+    const active = this.fish.filter((fish) => fish.species === species && !fish.removing);
+    const desired = Math.max(0, Math.min(desiredCount, SPECIES.find((item) => item.id === species)?.maxCount ?? desiredCount));
+    if (active.length < desired) {
+      for (let i = active.length; i < desired; i += 1) this.addFish(species);
+    } else if (active.length > desired) {
+      for (let i = desired; i < active.length; i += 1) active[i].beginRemoval();
+    }
+  }
+
+  private syncAllFish(): void {
+    for (const species of SPECIES) this.syncSpecies(species.id, this.settings.stock[species.id]);
+  }
+
+  regenerateHabitat(): void {
+    if (!this.disposed) this.environment.regenerateHabitat(true, this.fish.filter((fish) => !fish.removing).map((fish) => fish.position));
+  }
+
+  private applySettings(syncAudio = true): void {
+    this.hemisphere.intensity = 0.85 * this.settings.lighting;
+    this.keyLight.intensity = 2.3 * this.settings.lighting;
+    this.fillLight.intensity = 22 * this.settings.lighting;
+    this.rimLight.intensity = 13 * this.settings.lighting;
+    this.scene.environmentIntensity = 0.55 * (0.5 + 0.5 * this.settings.lighting);
+    this.renderer.toneMappingExposure = 0.8 + this.settings.lighting * 0.15;
+    if (syncAudio) {
+      this.audio.setEnabled(this.settings.audioEnabled);
+      this.audio.setVolume(this.settings.volume);
+    }
+  }
+
+  setSettings(settings: AquariumSettings): void {
+    if (this.disposed) return;
+    const previous = this.settings;
+    this.settings = cloneSettings(settings);
+    if (!this.lineup) {
+      for (const species of SPECIES) {
+        if (previous.stock[species.id] !== settings.stock[species.id]) {
+          this.syncSpecies(species.id, settings.stock[species.id]);
+        }
+      }
+    }
+    if (previous.quality !== settings.quality) {
+      this.qualityMode = settings.quality;
+      this.goodSamples = 0;
+      this.applyQuality(settings.quality === "auto" ? this.actualQuality : settings.quality);
+    }
+    if (previous.dofQuality !== settings.dofQuality || previous.dofEnabled !== settings.dofEnabled || (previous.dofIntensity === 0) !== (settings.dofIntensity === 0)) {
+      this.depthOfField.resize(settings, this.actualQuality);
+    }
+    if (previous.audioEnabled !== settings.audioEnabled) this.audio.setEnabled(settings.audioEnabled);
+    if (previous.volume !== settings.volume) this.audio.setVolume(settings.volume);
+    this.applySettings(false);
+  }
+
+  private monitorPerformance(rawDt: number): void {
+    this.warmup += rawDt;
+    this.statsTime += rawDt;
+    this.statsFrames += 1;
+    if (this.statsTime < 2.5) return;
+    const fps = Math.round(this.statsFrames / this.statsTime);
+    this.statsTime = 0;
+    this.statsFrames = 0;
+
+    if (this.qualityMode === "auto" && this.warmup > 6) {
+      if (fps < 44 && this.actualQuality === "high") {
+        this.goodSamples = 0;
+        this.applyQuality("balanced");
+      } else if (fps < 37 && this.actualQuality === "balanced") {
+        this.goodSamples = 0;
+        this.applyQuality("eco");
+      } else if (fps > 57 && this.actualQuality !== "high") {
+        this.goodSamples += 1;
+        if (this.goodSamples >= 4) {
+          this.applyQuality(this.actualQuality === "eco" ? "balanced" : "high");
+          this.goodSamples = 0;
+        }
+      } else {
+        this.goodSamples = 0;
+      }
+    }
+    this.onStats?.({ fps, quality: this.actualQuality, fishCount: this.fish.filter((fish) => !fish.removing).length });
+  }
+
+  private poseLineup(): void {
+    if (!this.lineup) return;
+    const perRow = 4;
+    this.fish.forEach((fish, index) => {
+      const row = Math.floor(index / perRow);
+      const col = index % perRow;
+      const count = row === 0 ? perRow : this.fish.length - perRow;
+      const x = (col - (count - 1) / 2) * 2.7;
+      fish.debugPose(x, row === 0 ? 1.15 : -1.15, 3, this.lineup!.yaw, this.elapsed * 6);
+    });
+    this.camera.position.set(this.lineup.cx, this.lineup.cy, 3 + this.lineup.distance);
+    this.camera.lookAt(this.lineup.cx, this.lineup.cy, 3);
+  }
+
+  private frame = (now: number): void => {
+    this.animationFrame = null;
+    if (this.disposed || !this.visible) return;
+    const rawDt = Math.min((now - this.lastFrameTime) / 1000, 0.08);
+    this.lastFrameTime = now;
+    const dt = rawDt * this.settings.animationSpeed;
+    this.elapsed += dt;
+
+    const context = this.fishContext;
+    context.dt = dt;
+    context.realDt = rawDt;
+    context.elapsed = this.elapsed;
+    for (let i = this.fish.length - 1; i >= 0; i -= 1) {
+      const fish = this.fish[i];
+      if (!this.lineup) fish.update(context);
+      if (fish.readyToDispose) {
+        fish.dispose();
+        this.fish.splice(i, 1);
+      }
+    }
+
+    this.environment.update(this.elapsed, dt, this.settings, this.reducedMotion);
+    this.audio.update(rawDt);
+    this.keyLight.intensity = this.settings.lighting * (2.25 + Math.sin(this.elapsed * 0.17) * 0.08);
+    this.fillLight.position.x = 6 + Math.sin(this.elapsed * 0.05) * 1.5;
+    if (this.lineup) {
+      this.poseLineup();
+    } else {
+      this.shadows.update(this.fish);
+      if (!this.reducedMotion) {
+        this.camera.position.x = Math.sin(this.elapsed * 0.025) * 0.2;
+        this.camera.position.y = 0.05 + Math.sin(this.elapsed * 0.031) * 0.08;
+        this.camera.position.z = this.baseDistance;
+      }
+      this.camera.lookAt(this.cameraTarget);
+    }
+    this.depthOfField.render(this.scene, this.camera, this.settings, this.fish, rawDt);
+    this.monitorPerformance(rawDt);
+    this.frameCount += 1;
+    if (this.maxFrames > 0 && this.frameCount >= this.maxFrames) {
+      const info = this.renderer.info;
+      console.info(
+        "[aquarium] render info",
+        JSON.stringify({ calls: info.render.calls, triangles: info.render.triangles, geometries: info.memory.geometries, textures: info.memory.textures, programs: info.programs?.length }),
+      );
+      return;
+    }
+    this.start();
+  };
+
+  private start(): void {
+    if (this.animationFrame !== null || this.disposed || !this.visible) return;
+    if (this.lastFrameTime === 0) this.lastFrameTime = performance.now();
+    this.animationFrame = requestAnimationFrame(this.frame);
+  }
+
+  private stop(): void {
+    if (this.animationFrame !== null) cancelAnimationFrame(this.animationFrame);
+    this.animationFrame = null;
+  }
+
+  dispose(): void {
+    if (this.disposed) return;
+    this.disposed = true;
+    this.stop();
+    this.resizeObserver.disconnect();
+    document.removeEventListener("visibilitychange", this.handleVisibility);
+    this.fish.forEach((fish) => fish.dispose());
+    this.fish.length = 0;
+    disposeFishGeometries();
+    disposeFishTextures();
+    this.shadows.dispose();
+    this.environment.dispose();
+    this.depthOfField.dispose();
+    this.envTarget.dispose();
+    this.audio.dispose();
+    this.renderer.dispose();
+    this.renderer.domElement.remove();
+  }
+}

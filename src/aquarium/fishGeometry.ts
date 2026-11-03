@@ -1,0 +1,411 @@
+import * as THREE from "three";
+import { FIN_STRIPS } from "./textures";
+import type { SpeciesDefinition, SpeciesId } from "./types";
+
+type P2 = readonly [number, number];
+type FinKind = "tail" | "dorsal" | "anal" | "pelvic" | "pectoral" | "adipose" | "barbel";
+
+interface FinSpec {
+  kind: FinKind;
+  /** Snap the base to the body's upper or lower surface (base y is then ignored). */
+  snap?: "top" | "bottom";
+  /** Polyline along the fin root, in length fractions (x: -0.5 tail … +0.5 snout). */
+  base: P2[];
+  /** Polyline along the free edge; sampled with the same parameter as `base`. */
+  tip: P2[];
+  /** Use straight segments for the free edge (sharp, swept-back fin tips). */
+  linear?: boolean;
+  paired?: boolean;
+  /** Outward spread of paired fins, as a fraction of body length. */
+  spread?: number;
+  ruffle?: number;
+  rays?: number;
+  flap?: number;
+}
+
+interface Anatomy {
+  /** [t (0 tail … 1 snout), top, bottom, half width] as fractions of body length. */
+  profile: ReadonlyArray<readonly [number, number, number, number]>;
+  nose: number;
+  /** [t, y, radius] as fractions of body length. */
+  eye: readonly [number, number, number];
+  fins: FinSpec[];
+  /** Roundness exponent of the cross-section (2 = ellipse, higher = squarer). */
+  section: number;
+}
+
+export interface FishGeometrySet {
+  body: THREE.BufferGeometry;
+  fins: THREE.BufferGeometry;
+  eyes: THREE.BufferGeometry;
+}
+
+/* ------------------------------------------------------------------ */
+/* Anatomy tables                                                       */
+/* ------------------------------------------------------------------ */
+
+const ANATOMY: Record<SpeciesId, Anatomy> = {
+  neon: {
+    profile: [
+      [0, 0.025, 0.025, 0.016], [0.07, 0.032, 0.034, 0.02], [0.18, 0.052, 0.058, 0.032],
+      [0.34, 0.085, 0.092, 0.05], [0.52, 0.106, 0.108, 0.06], [0.68, 0.108, 0.102, 0.061],
+      [0.8, 0.098, 0.086, 0.057], [0.9, 0.075, 0.062, 0.046], [0.945, 0.055, 0.045, 0.036],
+    ],
+    nose: 0.07, eye: [0.85, 0.022, 0.042], section: 2.2,
+    fins: [
+      { kind: "tail", base: [[-0.47, 0.03], [-0.47, -0.03]], rays: 16,
+        tip: [[-0.7, 0.15], [-0.665, 0.085], [-0.6, 0], [-0.665, -0.085], [-0.7, -0.15]] },
+      { kind: "dorsal", snap: "top", base: [[0.08, 0], [-0.06, 0]], tip: [[0.07, 0.17], [0, 0.19], [-0.075, 0.125]] },
+      { kind: "adipose", snap: "top", base: [[-0.2, 0], [-0.3, 0]], tip: [[-0.22, 0.075], [-0.3, 0.05]], rays: 4 },
+      { kind: "anal", snap: "bottom", base: [[0.0, 0], [-0.24, 0]], tip: [[-0.01, -0.17], [-0.12, -0.155], [-0.26, -0.1]] },
+      { kind: "pelvic", paired: true, spread: 0.03, rays: 4, flap: 0.4, base: [[0.1, -0.095], [0.05, -0.1]], tip: [[0.075, -0.16], [0, -0.14]] },
+      { kind: "pectoral", paired: true, spread: 0.05, rays: 6, base: [[0.27, -0.02], [0.25, -0.05]], tip: [[0.18, 0.0], [0.16, -0.065]] },
+    ],
+  },
+  guppy: {
+    profile: [
+      [0, 0.02, 0.02, 0.013], [0.08, 0.03, 0.032, 0.02], [0.2, 0.052, 0.062, 0.034],
+      [0.38, 0.085, 0.1, 0.05], [0.55, 0.1, 0.115, 0.058], [0.7, 0.103, 0.11, 0.058],
+      [0.82, 0.092, 0.092, 0.054], [0.9, 0.074, 0.066, 0.046], [0.945, 0.052, 0.045, 0.036],
+    ],
+    nose: 0.06, eye: [0.86, 0.02, 0.04], section: 2.2,
+    fins: [
+      { kind: "tail", base: [[-0.46, 0.025], [-0.46, -0.025]], rays: 20, ruffle: 0.012,
+        tip: [[-0.72, 0.3], [-0.8, 0.17], [-0.82, 0], [-0.8, -0.17], [-0.72, -0.3]] },
+      { kind: "dorsal", snap: "top", base: [[0.1, 0], [-0.12, 0]], tip: [[0.1, 0.2], [0, 0.3], [-0.2, 0.27]], ruffle: 0.01 },
+      { kind: "anal", snap: "bottom", base: [[0.0, 0], [-0.1, 0]], tip: [[0.0, -0.17], [-0.14, -0.16]], rays: 6 },
+      { kind: "pelvic", paired: true, spread: 0.03, rays: 4, flap: 0.4, base: [[0.1, -0.1], [0.06, -0.105]], tip: [[0.07, -0.17], [0.0, -0.15]] },
+      { kind: "pectoral", paired: true, spread: 0.05, rays: 6, base: [[0.27, -0.02], [0.25, -0.05]], tip: [[0.18, 0.0], [0.16, -0.07]] },
+    ],
+  },
+  betta: {
+    profile: [
+      [0, 0.025, 0.025, 0.016], [0.1, 0.04, 0.04, 0.025], [0.25, 0.062, 0.072, 0.04],
+      [0.45, 0.085, 0.1, 0.052], [0.62, 0.095, 0.105, 0.058], [0.78, 0.092, 0.09, 0.056],
+      [0.88, 0.075, 0.07, 0.05], [0.945, 0.055, 0.05, 0.04],
+    ],
+    nose: 0.06, eye: [0.86, 0.02, 0.034], section: 2.2,
+    fins: [
+      { kind: "tail", base: [[-0.46, 0.035], [-0.46, -0.035]], rays: 28, ruffle: 0.03,
+        tip: [[-0.6, 0.36], [-0.78, 0.5], [-0.93, 0.34], [-0.97, 0.08], [-0.95, -0.18], [-0.88, -0.4], [-0.74, -0.5], [-0.6, -0.34]] },
+      { kind: "dorsal", snap: "top", base: [[-0.12, 0], [-0.3, 0]], tip: [[-0.12, 0.19], [-0.22, 0.25], [-0.37, 0.2]], ruffle: 0.015 },
+      { kind: "anal", snap: "bottom", base: [[0.12, 0], [-0.34, 0]], rays: 20, ruffle: 0.02,
+        tip: [[0.12, -0.26], [-0.05, -0.38], [-0.25, -0.4], [-0.42, -0.3]] },
+      { kind: "pelvic", paired: true, spread: 0.05, rays: 3, flap: 0.5, base: [[0.12, -0.1], [0.08, -0.1]], tip: [[0.1, -0.4], [0, -0.36]] },
+      { kind: "pectoral", paired: true, spread: 0.05, rays: 6, base: [[0.27, -0.02], [0.25, -0.06]], tip: [[0.17, 0.0], [0.14, -0.09]] },
+    ],
+  },
+  angelfish: {
+    profile: [
+      [0, 0.03, 0.03, 0.012], [0.08, 0.05, 0.05, 0.02], [0.2, 0.15, 0.14, 0.035],
+      [0.35, 0.26, 0.25, 0.05], [0.5, 0.33, 0.32, 0.055], [0.65, 0.34, 0.33, 0.055],
+      [0.78, 0.3, 0.28, 0.05], [0.88, 0.22, 0.19, 0.042], [0.945, 0.13, 0.11, 0.032],
+    ],
+    nose: 0.06, eye: [0.87, 0.06, 0.045], section: 2.4,
+    fins: [
+      { kind: "tail", base: [[-0.46, 0.06], [-0.46, -0.06]], rays: 18, ruffle: 0.01,
+        tip: [[-0.78, 0.28], [-0.85, 0.12], [-0.82, 0], [-0.85, -0.12], [-0.78, -0.28]] },
+      { kind: "dorsal", snap: "top", base: [[0.18, 0], [-0.38, 0]], rays: 24, linear: true,
+        tip: [[0.16, 0.47], [0.0, 0.65], [-0.18, 0.84], [-0.3, 0.56], [-0.43, 0.2]] },
+      { kind: "anal", snap: "bottom", base: [[0.12, 0], [-0.38, 0]], rays: 24, linear: true,
+        tip: [[0.1, -0.45], [-0.02, -0.64], [-0.18, -0.84], [-0.3, -0.56], [-0.43, -0.2]] },
+      { kind: "pelvic", paired: true, spread: 0.04, rays: 3, flap: 0.3, base: [[0.2, -0.28], [0.16, -0.29]], tip: [[0.12, -0.95], [0.08, -0.92]] },
+      { kind: "pectoral", paired: true, spread: 0.05, rays: 6, base: [[0.3, -0.03], [0.28, -0.08]], tip: [[0.2, 0.0], [0.17, -0.12]] },
+    ],
+  },
+  goldfish: {
+    profile: [
+      [0, 0.04, 0.04, 0.025], [0.08, 0.075, 0.07, 0.042], [0.2, 0.135, 0.13, 0.072],
+      [0.36, 0.19, 0.185, 0.1], [0.5, 0.215, 0.205, 0.112], [0.65, 0.218, 0.195, 0.114],
+      [0.78, 0.2, 0.172, 0.108], [0.88, 0.16, 0.135, 0.095], [0.945, 0.115, 0.095, 0.074],
+    ],
+    nose: 0.055, eye: [0.86, 0.04, 0.04], section: 2.1,
+    fins: [
+      { kind: "tail", base: [[-0.45, 0.05], [-0.45, -0.05]], rays: 24, ruffle: 0.032,
+        tip: [[-0.6, 0.3], [-0.78, 0.42], [-0.92, 0.28], [-0.82, 0.03], [-0.92, -0.25], [-0.78, -0.4], [-0.6, -0.3]] },
+      { kind: "dorsal", snap: "top", base: [[0.2, 0], [-0.2, 0]], rays: 14, ruffle: 0.012,
+        tip: [[0.2, 0.4], [0.05, 0.45], [-0.1, 0.4], [-0.26, 0.25]] },
+      { kind: "anal", snap: "bottom", base: [[-0.12, 0], [-0.25, 0]], rays: 8, tip: [[-0.14, -0.3], [-0.3, -0.36]] },
+      { kind: "pelvic", paired: true, spread: 0.06, rays: 5, flap: 0.5, base: [[0.1, -0.18], [0.05, -0.19]], tip: [[0.04, -0.32], [-0.06, -0.3]] },
+      { kind: "pectoral", paired: true, spread: 0.08, rays: 7, base: [[0.25, -0.06], [0.23, -0.1]], tip: [[0.12, -0.02], [0.1, -0.17]] },
+    ],
+  },
+  danio: {
+    profile: [
+      [0, 0.03, 0.03, 0.018], [0.08, 0.04, 0.04, 0.024], [0.2, 0.06, 0.065, 0.036],
+      [0.4, 0.085, 0.09, 0.05], [0.6, 0.095, 0.092, 0.056], [0.78, 0.088, 0.075, 0.052],
+      [0.88, 0.07, 0.06, 0.046], [0.945, 0.05, 0.04, 0.036],
+    ],
+    nose: 0.07, eye: [0.86, 0.018, 0.04], section: 2.2,
+    fins: [
+      { kind: "tail", base: [[-0.47, 0.035], [-0.47, -0.035]], rays: 16,
+        tip: [[-0.7, 0.14], [-0.66, 0.08], [-0.6, 0], [-0.66, -0.08], [-0.7, -0.14]] },
+      { kind: "dorsal", snap: "top", base: [[0.0, 0], [-0.14, 0]], tip: [[0.0, 0.15], [-0.1, 0.17], [-0.17, 0.1]] },
+      { kind: "anal", snap: "bottom", base: [[0.08, 0], [-0.25, 0]], rays: 12, tip: [[0.06, -0.15], [-0.1, -0.16], [-0.27, -0.1]] },
+      { kind: "pelvic", paired: true, spread: 0.03, rays: 4, flap: 0.4, base: [[0.1, -0.09], [0.06, -0.095]], tip: [[0.07, -0.15], [0, -0.13]] },
+      { kind: "pectoral", paired: true, spread: 0.05, rays: 6, base: [[0.27, -0.02], [0.25, -0.05]], tip: [[0.18, 0.0], [0.16, -0.065]] },
+    ],
+  },
+  corydoras: {
+    profile: [
+      [0, 0.03, 0.025, 0.025], [0.08, 0.05, 0.04, 0.04], [0.2, 0.11, 0.07, 0.07],
+      [0.36, 0.19, 0.1, 0.1], [0.5, 0.215, 0.1, 0.11], [0.62, 0.21, 0.095, 0.11],
+      [0.76, 0.17, 0.08, 0.1], [0.88, 0.12, 0.06, 0.08], [0.945, 0.08, 0.04, 0.06],
+    ],
+    nose: 0.08, eye: [0.86, 0.07, 0.032], section: 2.8,
+    fins: [
+      { kind: "tail", base: [[-0.46, 0.04], [-0.46, -0.04]], rays: 14,
+        tip: [[-0.62, 0.18], [-0.67, 0.09], [-0.66, 0], [-0.67, -0.09], [-0.62, -0.18]] },
+      { kind: "dorsal", snap: "top", base: [[0.14, 0], [-0.04, 0]], rays: 8, tip: [[0.12, 0.42], [0.05, 0.47], [-0.06, 0.28]] },
+      { kind: "adipose", snap: "top", base: [[-0.18, 0], [-0.24, 0]], rays: 3, tip: [[-0.2, 0.18], [-0.25, 0.15]] },
+      { kind: "anal", snap: "bottom", base: [[-0.08, 0], [-0.2, 0]], rays: 6, tip: [[-0.1, -0.17], [-0.22, -0.12]] },
+      { kind: "pelvic", paired: true, spread: 0.04, rays: 5, flap: 0.4, base: [[0.12, -0.075], [0.07, -0.08]], tip: [[0.06, -0.16], [-0.02, -0.14]] },
+      { kind: "pectoral", paired: true, spread: 0.08, rays: 6, base: [[0.27, -0.04], [0.25, -0.075]], tip: [[0.16, 0.0], [0.13, -0.12]] },
+      { kind: "barbel", paired: true, spread: 0.025, rays: 2, flap: 0.2, base: [[0.47, -0.035], [0.47, -0.045]], tip: [[0.54, -0.11], [0.53, -0.13]] },
+    ],
+  },
+};
+
+/** Fin-flutter amplitude per species (long veil fins ripple more). */
+export const FIN_FLUTTER: Record<SpeciesId, number> = {
+  neon: 0.012, guppy: 0.03, betta: 0.06, angelfish: 0.03, goldfish: 0.05, danio: 0.012, corydoras: 0.01,
+};
+
+/* ------------------------------------------------------------------ */
+/* Sampling helpers                                                     */
+/* ------------------------------------------------------------------ */
+
+const catmull = (a: number, b: number, c: number, d: number, f: number): number =>
+  0.5 * (2 * b + (-a + c) * f + (2 * a - 5 * b + 4 * c - d) * f * f + (-a + 3 * b - 3 * c + d) * f * f * f);
+
+function sampleProfile(a: Anatomy, t: number, out: number[]): void {
+  const p = a.profile;
+  const n = p.length;
+  if (t <= p[0][0]) { out[0] = p[0][1]; out[1] = p[0][2]; out[2] = p[0][3]; return; }
+  if (t >= p[n - 1][0]) { out[0] = p[n - 1][1]; out[1] = p[n - 1][2]; out[2] = p[n - 1][3]; return; }
+  let i = 0;
+  while (i < n - 2 && t >= p[i + 1][0]) i += 1;
+  const p0 = p[Math.max(0, i - 1)];
+  const p1 = p[i];
+  const p2 = p[i + 1];
+  const p3 = p[Math.min(n - 1, i + 2)];
+  const f = (t - p1[0]) / (p2[0] - p1[0]);
+  for (let c = 1; c <= 3; c += 1) out[c - 1] = Math.max(0.002, catmull(p0[c], p1[c], p2[c], p3[c], f));
+}
+
+function samplePoly(points: readonly P2[], s: number, out: number[], linear = false): void {
+  const n = points.length;
+  if (n === 2 || linear) {
+    if (n === 2) {
+      out[0] = points[0][0] + (points[1][0] - points[0][0]) * s;
+      out[1] = points[0][1] + (points[1][1] - points[0][1]) * s;
+      return;
+    }
+    const f2 = s * (n - 1);
+    const i2 = Math.min(n - 2, Math.floor(f2));
+    const k2 = f2 - i2;
+    out[0] = points[i2][0] + (points[i2 + 1][0] - points[i2][0]) * k2;
+    out[1] = points[i2][1] + (points[i2 + 1][1] - points[i2][1]) * k2;
+    return;
+  }
+  if (n === 2) {
+    out[0] = points[0][0] + (points[1][0] - points[0][0]) * s;
+    out[1] = points[0][1] + (points[1][1] - points[0][1]) * s;
+    return;
+  }
+  const f = s * (n - 1);
+  const i = Math.min(n - 2, Math.floor(f));
+  const k = f - i;
+  const p0 = points[Math.max(0, i - 1)];
+  const p1 = points[i];
+  const p2 = points[i + 1];
+  const p3 = points[Math.min(n - 1, i + 2)];
+  out[0] = catmull(p0[0], p1[0], p2[0], p3[0], k);
+  out[1] = catmull(p0[1], p1[1], p2[1], p3[1], k);
+}
+
+/* ------------------------------------------------------------------ */
+/* Builders                                                             */
+/* ------------------------------------------------------------------ */
+
+function buildBody(a: Anatomy, length: number): THREE.BufferGeometry {
+  const rings = 46;
+  const sides = 30;
+  const positions: number[] = [];
+  const uvs: number[] = [];
+  const indices: number[] = [];
+  const prof = [0, 0, 0];
+  const exp = 2 / a.section;
+  const tailCap = 0.04;
+
+  for (let i = 0; i <= rings; i += 1) {
+    const s = i / rings;
+    const t = 0.5 - 0.5 * Math.cos(Math.PI * s);
+    sampleProfile(a, t, prof);
+    let cap = 1;
+    const headStart = 1 - a.nose;
+    if (t > headStart) cap = Math.sqrt(Math.max(0, 1 - ((t - headStart) / a.nose) ** 2));
+    if (t < tailCap) cap = Math.min(cap, Math.sqrt(Math.max(0, 1 - ((tailCap - t) / tailCap) ** 2)));
+    const x = (t - 0.5) * length;
+    for (let j = 0; j <= sides; j += 1) {
+      const angle = (j / sides) * Math.PI * 2;
+      const c = Math.cos(angle);
+      const sn = Math.sin(angle);
+      const cy = Math.sign(c) * Math.abs(c) ** exp;
+      const cz = Math.sign(sn) * Math.abs(sn) ** exp;
+      const y = (cy > 0 ? cy * prof[0] : cy * prof[1]) * cap * length;
+      const z = cz * prof[2] * cap * length;
+      positions.push(x, y, z);
+      uvs.push(t, j / sides);
+    }
+  }
+  for (let i = 0; i < rings; i += 1) {
+    for (let j = 0; j < sides; j += 1) {
+      const a0 = i * (sides + 1) + j;
+      const b0 = a0 + sides + 1;
+      indices.push(a0, a0 + 1, b0, b0, a0 + 1, b0 + 1);
+    }
+  }
+  const geometry = new THREE.BufferGeometry();
+  geometry.setAttribute("position", new THREE.Float32BufferAttribute(positions, 3));
+  geometry.setAttribute("uv", new THREE.Float32BufferAttribute(uvs, 2));
+  geometry.setIndex(indices);
+  geometry.computeVertexNormals();
+
+  // Average normals across the texture seam so lighting is continuous along the dorsal line.
+  const normal = geometry.getAttribute("normal") as THREE.BufferAttribute;
+  for (let i = 0; i <= rings; i += 1) {
+    const first = i * (sides + 1);
+    const last = first + sides;
+    const nx = normal.getX(first) + normal.getX(last);
+    const ny = normal.getY(first) + normal.getY(last);
+    const nz = normal.getZ(first) + normal.getZ(last);
+    const len = Math.hypot(nx, ny, nz) || 1;
+    normal.setXYZ(first, nx / len, ny / len, nz / len);
+    normal.setXYZ(last, nx / len, ny / len, nz / len);
+  }
+  geometry.computeBoundingSphere();
+  return geometry;
+}
+
+const STRIP_INDEX: Record<FinKind, number> = { tail: 0, dorsal: 1, adipose: 1, anal: 2, pelvic: 3, pectoral: 3, barbel: 3 };
+
+function buildFins(a: Anatomy, length: number): THREE.BufferGeometry {
+  const positions: number[] = [];
+  const uvs: number[] = [];
+  const flaps: number[] = [];
+  const indices: number[] = [];
+  const prof = [0, 0, 0];
+  const bp = [0, 0];
+  const tp = [0, 0];
+  const rows = 6;
+
+  const addFin = (spec: FinSpec, side: number): void => {
+    const rays = spec.rays ?? (spec.kind === "tail" ? 18 : 10);
+    const strip = FIN_STRIPS[STRIP_INDEX[spec.kind]];
+    const start = positions.length / 3;
+    for (let c = 0; c <= rays; c += 1) {
+      const s = c / rays;
+      samplePoly(spec.base, s, bp);
+      samplePoly(spec.tip, s, tp, spec.linear);
+      let by = bp[1];
+      sampleProfile(a, bp[0] + 0.5, prof);
+      if (spec.snap === "top") by = prof[0] * 0.88;
+      else if (spec.snap === "bottom") by = -prof[1] * 0.88;
+      const halfWidth = prof[2];
+      for (let r = 0; r <= rows; r += 1) {
+        const u = r / rows;
+        const x = bp[0] + (tp[0] - bp[0]) * u;
+        const y = by + (tp[1] - by) * u;
+        let z = 0;
+        if (spec.paired) z = side * (halfWidth * 0.8 + u * (spec.spread ?? 0.04));
+        else z = 0.014 * Math.sin(Math.PI * s) * u;
+        if (spec.ruffle) z += spec.ruffle * Math.sin(s * Math.PI * 7 + u * 2.4) * u * u * (spec.paired ? side : 1);
+        positions.push(x * length, y * length, z * length);
+        uvs.push(u, strip[0] + (strip[1] - strip[0]) * (0.02 + 0.96 * s));
+        flaps.push(spec.paired ? side * u * (spec.flap ?? 1) : 0);
+      }
+    }
+    for (let c = 0; c < rays; c += 1) {
+      for (let r = 0; r < rows; r += 1) {
+        const i0 = start + c * (rows + 1) + r;
+        const i1 = i0 + rows + 1;
+        indices.push(i0, i1, i0 + 1, i1, i1 + 1, i0 + 1);
+      }
+    }
+  };
+
+  for (const spec of a.fins) {
+    if (spec.paired) { addFin(spec, 1); addFin(spec, -1); } else addFin(spec, 1);
+  }
+  const geometry = new THREE.BufferGeometry();
+  geometry.setAttribute("position", new THREE.Float32BufferAttribute(positions, 3));
+  geometry.setAttribute("uv", new THREE.Float32BufferAttribute(uvs, 2));
+  geometry.setAttribute("aFlap", new THREE.Float32BufferAttribute(flaps, 1));
+  geometry.setIndex(indices);
+  geometry.computeVertexNormals();
+  geometry.computeBoundingSphere();
+  return geometry;
+}
+
+function buildEyes(a: Anatomy, length: number): THREE.BufferGeometry {
+  const prof = [0, 0, 0];
+  const [t, ey, er] = a.eye;
+  sampleProfile(a, t, prof);
+  const cx = (t - 0.5) * length;
+  const cy = ey * length;
+  const cz = prof[2] * length * 0.8;
+  const r = er * length;
+  const sphere = new THREE.SphereGeometry(1, 18, 14);
+  const p = sphere.getAttribute("position");
+  const n = sphere.getAttribute("normal");
+  const index = sphere.getIndex();
+  const positions: number[] = [];
+  const normals: number[] = [];
+  const uvs: number[] = [];
+  const indices: number[] = [];
+  for (const side of [1, -1]) {
+    const base = positions.length / 3;
+    for (let i = 0; i < p.count; i += 1) {
+      const x = p.getX(i);
+      const y = p.getY(i);
+      const z = p.getZ(i);
+      positions.push(cx + x * r, cy + y * r, side * cz + z * r * 0.92);
+      normals.push(n.getX(i), n.getY(i), n.getZ(i));
+      uvs.push(0.5 + 0.5 * x * side, 0.5 + 0.5 * y);
+    }
+    if (index) for (let i = 0; i < index.count; i += 1) indices.push(base + index.getX(i));
+  }
+  sphere.dispose();
+  const geometry = new THREE.BufferGeometry();
+  geometry.setAttribute("position", new THREE.Float32BufferAttribute(positions, 3));
+  geometry.setAttribute("normal", new THREE.Float32BufferAttribute(normals, 3));
+  geometry.setAttribute("uv", new THREE.Float32BufferAttribute(uvs, 2));
+  geometry.setIndex(indices);
+  geometry.computeBoundingSphere();
+  return geometry;
+}
+
+const geometryCache = new Map<SpeciesId, FishGeometrySet>();
+
+export function getFishGeometry(def: SpeciesDefinition): FishGeometrySet {
+  const cached = geometryCache.get(def.id);
+  if (cached) return cached;
+  const anatomy = ANATOMY[def.id];
+  const set: FishGeometrySet = {
+    body: buildBody(anatomy, def.length),
+    fins: buildFins(anatomy, def.length),
+    eyes: buildEyes(anatomy, def.length),
+  };
+  geometryCache.set(def.id, set);
+  return set;
+}
+
+export function disposeFishGeometries(): void {
+  geometryCache.forEach((set) => {
+    set.body.dispose();
+    set.fins.dispose();
+    set.eyes.dispose();
+  });
+  geometryCache.clear();
+}
