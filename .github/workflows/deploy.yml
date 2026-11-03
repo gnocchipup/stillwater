@@ -36,6 +36,10 @@ jobs:
 
       - name: Configure Pages
         uses: actions/configure-pages@v5
+        with:
+          # Switches Pages on with the "GitHub Actions" source if it has not been enabled yet,
+          # so the very first run does not fail on a fresh repository.
+          enablement: true
 
       - name: Upload the build
         uses: actions/upload-pages-artifact@v3
