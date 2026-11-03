@@ -28,14 +28,18 @@ export const VEGETATION_KINDS: readonly VegetationKind[] = [
   "vallisneria", "carpet", "rosettes", "stems", "ferns", "anubias",
 ];
 
-/** 1 = the habitat exactly as grown; 0 removes that group entirely. */
+/**
+ * Every slider opens at half of what the planting can grow, so the tank starts with the classic
+ * single-pass planting and can be pushed to 100% for a much denser aquascape.
+ * (Kept in sync with VEGETATION_PASSES in plants.ts: 1 / passes.)
+ */
 export const DEFAULT_VEGETATION: Record<VegetationKind, number> = {
-  vallisneria: 1,
-  carpet: 1,
-  rosettes: 1,
-  stems: 1,
-  ferns: 1,
-  anubias: 1,
+  vallisneria: 0.5,
+  carpet: 0.5,
+  rosettes: 0.5,
+  stems: 0.5,
+  ferns: 0.5,
+  anubias: 0.5,
 };
 
 export interface SpeciesDefinition {

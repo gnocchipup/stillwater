@@ -20,7 +20,8 @@ const lin = (c: RGB): RGB => [c[0] ** 2.2, c[1] ** 2.2, c[2] ** 2.2];
 /**
  * Plant groups exposed in the habitat panel, in the order the sliders read.
  * Every clump built below is tagged with one of these kinds so a slider can thin or
- * clear a whole group without regrowing the aquascape.
+ * clear a whole group without regrowing the aquascape. Each slider is 0-100% of what the
+ * planted passes can grow, and the tank opens at half that.
  */
 export const VEGETATION_GROUPS: ReadonlyArray<{ kind: VegetationKind; label: string; detail: string }> = [
   { kind: "vallisneria", label: "Vallisneria ribbons", detail: "Tall, twisting background blades" },
@@ -30,6 +31,13 @@ export const VEGETATION_GROUPS: ReadonlyArray<{ kind: VegetationKind; label: str
   { kind: "ferns", label: "Ferns", detail: "Delicate pinnate fronds on the banks" },
   { kind: "anubias", label: "Anubias", detail: "Glossy heart-shaped leaves on the wood" },
 ];
+
+/**
+ * The planting composition runs this many times per habitat. Every group's storage is sized for
+ * all passes, and the density sliders open at 1 / VEGETATION_PASSES so a single pass — the
+ * classic Stillwater planting — is what you see at start, with room to double up.
+ */
+const VEGETATION_PASSES = 2;
 
 class GeoBuilder {
   private readonly pos: number[] = [];
@@ -567,35 +575,35 @@ export function buildPlants(group: THREE.Group, fx: SharedFx, anchors: THREE.Vec
     grassClump(11, 7, { width: 0.016, bend: 0.9, radius: 0.16, base: hex("#17401c"), tip: hex("#6aa63f"), minH: 0.6 }),
     grassClump(23, 6, { width: 0.02, bend: 1.0, radius: 0.18, base: hex("#1a4720"), tip: hex("#5c9a3c"), minH: 0.55 }),
     grassClump(37, 8, { width: 0.013, bend: 0.8, radius: 0.15, base: hex("#20451a"), tip: hex("#7fb04a"), minH: 0.65 }),
-  ].map((g, i) => new InstanceSet(g, grassMat, 14, group, "vallisneria", 310 + i));
+  ].map((g, i) => new InstanceSet(g, grassMat, 34, group, "vallisneria", 310 + i));
   const meadow = [
     grassClump(51, 9, { width: 0.022, bend: 0.55, radius: 0.2, base: hex("#24441a"), tip: hex("#74a640"), minH: 0.5 }),
     grassClump(67, 8, { width: 0.026, bend: 0.5, radius: 0.22, base: hex("#1e4a26"), tip: hex("#6aa845"), minH: 0.5 }),
-  ].map((g, i) => new InstanceSet(g, grassMat, 16, group, "carpet", 330 + i));
+  ].map((g, i) => new InstanceSet(g, grassMat, 36, group, "carpet", 330 + i));
   const carpet = new InstanceSet(
     grassClump(79, 12, { width: 0.026, bend: 0.4, radius: 0.26, base: hex("#26521a"), tip: hex("#8cbc4c"), minH: 0.45 }),
-    grassMat, 70, group, "carpet", 344,
+    grassMat, 150, group, "carpet", 344,
   );
-  const swords = [swordRosette(91, 9), swordRosette(103, 11)].map((g, i) => new InstanceSet(g, swordMat, 8, group, "rosettes", 360 + i));
+  const swords = [swordRosette(91, 9), swordRosette(103, 11)].map((g, i) => new InstanceSet(g, swordMat, 24, group, "rosettes", 360 + i));
   const redStems = [
     stemBunch({ stems: 5, whorls: 15, leafLen: 0.1, leafWid: 0.034, style: "blade", seed: 121, base: hex("#e9e9e9"), tip: hex("#ffffff") }),
     stemBunch({ stems: 6, whorls: 14, leafLen: 0.09, leafWid: 0.03, style: "blade", seed: 133, base: hex("#e9e9e9"), tip: hex("#ffffff") }),
-  ].map((g, i) => new InstanceSet(g, stemMat, 10, group, "stems", 380 + i));
+  ].map((g, i) => new InstanceSet(g, stemMat, 26, group, "stems", 380 + i));
   const greenStems = new InstanceSet(
     stemBunch({ stems: 5, whorls: 12, leafLen: 0.14, leafWid: 0.045, style: "blade", seed: 147, base: hex("#e0e0e0"), tip: hex("#ffffff") }),
-    stemMat, 12, group, "stems", 396,
+    stemMat, 28, group, "stems", 396,
   );
   const feathers = [
     stemBunch({ stems: 5, whorls: 18, leafLen: 0.11, leafWid: 0, style: "feather", seed: 161, base: hex("#d8e8c8"), tip: hex("#ffffff") }),
     stemBunch({ stems: 4, whorls: 20, leafLen: 0.12, leafWid: 0, style: "feather", seed: 173, base: hex("#d8e8c8"), tip: hex("#ffffff") }),
-  ].map((g, i) => new InstanceSet(g, stemMat, 6, group, "stems", 410 + i));
-  const anubias = [anubiasPlant(181, 7), anubiasPlant(193, 6)].map((g, i) => new InstanceSet(g, anubiasMat, 14, group, "anubias", 430 + i));
+  ].map((g, i) => new InstanceSet(g, stemMat, 18, group, "stems", 410 + i));
+  const anubias = [anubiasPlant(181, 7), anubiasPlant(193, 6)].map((g, i) => new InstanceSet(g, anubiasMat, 34, group, "anubias", 430 + i));
   const crypts = [
     cryptRosette(207, 7, false),
     cryptRosette(219, 9, true),
     cryptRosette(231, 6, false),
-  ].map((g, i) => new InstanceSet(g, swordMat, 12, group, "rosettes", 450 + i));
-  const ferns = [fernPlant(247, 6), fernPlant(263, 7)].map((g, i) => new InstanceSet(g, swordMat, 12, group, "ferns", 470 + i));
+  ].map((g, i) => new InstanceSet(g, swordMat, 28, group, "rosettes", 450 + i));
+  const ferns = [fernPlant(247, 6), fernPlant(263, 7)].map((g, i) => new InstanceSet(g, swordMat, 30, group, "ferns", 470 + i));
 
   const pick = <T,>(items: T[]): T => items[Math.floor(rnd() * items.length)];
   const ground = (x: number, z: number): number => substrateHeight(x, z) - 0.05;
@@ -630,39 +638,46 @@ export function buildPlants(group: THREE.Group, fx: SharedFx, anchors: THREE.Vec
     if (blocking) obstacles.push({ position: new THREE.Vector3(x, y + 0.8, z), radius });
   };
 
-  // Asymmetric banks with a deliberately open middle: every composition picks a different mixture.
-  for (const side of [-1, 1]) {
-    const bank = side * range(6.7, 7.5);
-    const [mappedX] = layout.mapPoint(bank, -3.2);
-    const dominant = Math.sign(mappedX) === layout.dominantSide;
-    const tall = (layout.composition + (side > 0 ? 1 : 0)) % 3;
-    const background = tall === 0 ? vall : tall === 1 ? feathers : [greenStems];
-    const tint = tall === 0 ? green : tall === 1 ? featherTint : limeTint;
-    zone(scatter(background, bank, -3.15, 0.75, dominant ? 4 : 2, 2.7, dominant ? 4.4 : 3.5, tint));
-    scatter(vall, bank - side * 1.1, -3.5, 0.5, dominant ? 2 : 1, 2.5, 3.8, green);
+  // The composition runs once per pass. Pass 0 is the original Stillwater planting; the extra
+  // passes fill the same banks with a fresh arrangement, which is the density the sliders can
+  // grow into (they open at 1 / VEGETATION_PASSES).
+  for (let pass = 0; pass < VEGETATION_PASSES; pass += 1) {
+    // Asymmetric banks with a deliberately open middle: every composition picks a different mixture.
+    for (const side of [-1, 1]) {
+      const bank = side * range(6.7, 7.5);
+      const [mappedX] = layout.mapPoint(bank, -3.2);
+      const dominant = Math.sign(mappedX) === layout.dominantSide;
+      const tall = (layout.composition + (side > 0 ? 1 : 0)) % 3;
+      const background = tall === 0 ? vall : tall === 1 ? feathers : [greenStems];
+      const tint = tall === 0 ? green : tall === 1 ? featherTint : limeTint;
+      zone(scatter(background, bank, -3.15, 0.75, dominant ? 4 : 2, 2.7, dominant ? 4.4 : 3.5, tint));
+      scatter(vall, bank - side * 1.1, -3.5, 0.5, dominant ? 2 : 1, 2.5, 3.8, green);
 
-    const mid = pick([swords, crypts, ferns]);
-    zone(scatter(mid, side * range(5.7, 7.1), -1.2, 0.6, dominant ? 3 : 2, 1.15, 2.0, green), 0.55, true);
-    scatter(pick([meadow, crypts, ferns]), side * range(4.3, 6.0), range(-0.5, 0.6), 0.7, dominant ? 3 : 2, 1.0, 1.8, green);
-    scatter(side < 0 ? crypts : ferns, side * range(3.9, 5.7), range(0.5, 1.5), 0.65, dominant ? 3 : 2, 0.85, 1.55, green);
-    scatter(anubias, side * range(6.4, 7.6), range(1.0, 2.1), 0.45, 2, 0.55, 0.9, anubiasTint, 0.1);
-    zone(scatter([carpet], side * range(6.3, 7.2), range(2.0, 2.8), 1.25, dominant ? 23 : 16, 0.32, 0.68, green, 0.2));
-    scatter(pick([crypts, ferns, swords]), side * range(7.4, 8.0), 2.7, 0.3, 1, 0.8, 1.35, green);
+      const mid = pick([swords, crypts, ferns]);
+      zone(scatter(mid, side * range(5.7, 7.1), -1.2, 0.6, dominant ? 3 : 2, 1.15, 2.0, green), 0.55, true);
+      scatter(pick([meadow, crypts, ferns]), side * range(4.3, 6.0), range(-0.5, 0.6), 0.7, dominant ? 3 : 2, 1.0, 1.8, green);
+      scatter(side < 0 ? crypts : ferns, side * range(3.9, 5.7), range(0.5, 1.5), 0.65, dominant ? 3 : 2, 0.85, 1.55, green);
+      scatter(anubias, side * range(6.4, 7.6), range(1.0, 2.1), 0.45, 2, 0.55, 0.9, anubiasTint, 0.1);
+      zone(scatter([carpet], side * range(6.3, 7.2), range(2.0, 2.8), 1.25, dominant ? 23 : 16, 0.32, 0.68, green, 0.2));
+      scatter(pick([crypts, ferns, swords]), side * range(7.4, 8.0), 2.7, 0.3, 1, 0.8, 1.35, green);
+    }
+
+    const backgroundMix = [feathers, redStems, [greenStems], vall];
+    const backgroundTints = [featherTint, redTint, oliveTint, green];
+    const offsets = [-4.5, -2.0, 0.8, 3.3, 5.0];
+    for (let i = 0; i < offsets.length; i += 1) {
+      if (rnd() < 0.2) continue;
+      const kind = (layout.composition + i + Math.floor(rnd() * 3)) % backgroundMix.length;
+      const x = offsets[i] + range(-0.55, 0.55);
+      zone(scatter(backgroundMix[kind], x, range(-3.65, -3.15), 0.45, 2 + Math.floor(rnd() * 2), 1.8, 3.2, backgroundTints[kind]));
+    }
+    scatter(redStems, layout.composition % 2 ? -3.8 : 3.7, -2.4, 0.45, 2, 1.3, 2.1, orangeTint);
+    for (let i = 0; i < 3; i += 1) {
+      scatter([carpet], range(-4.2, 4.2), range(2.2, 3.2), 0.4, 3 + Math.floor(rnd() * 3), 0.24, 0.45, green, 0.2);
+    }
   }
 
-  const backgroundMix = [feathers, redStems, [greenStems], vall];
-  const backgroundTints = [featherTint, redTint, oliveTint, green];
-  const offsets = [-4.5, -2.0, 0.8, 3.3, 5.0];
-  for (let i = 0; i < offsets.length; i += 1) {
-    if (rnd() < 0.2) continue;
-    const kind = (layout.composition + i + Math.floor(rnd() * 3)) % backgroundMix.length;
-    const x = offsets[i] + range(-0.55, 0.55);
-    zone(scatter(backgroundMix[kind], x, range(-3.65, -3.15), 0.45, 2 + Math.floor(rnd() * 2), 1.8, 3.2, backgroundTints[kind]));
-  }
-  scatter(redStems, layout.composition % 2 ? -3.8 : 3.7, -2.4, 0.45, 2, 1.3, 2.1, orangeTint);
-  for (let i = 0; i < 3; i += 1) {
-    scatter([carpet], range(-4.2, 4.2), range(2.2, 3.2), 0.4, 3 + Math.floor(rnd() * 3), 0.24, 0.45, green, 0.2);
-  }
+  // Wood-mounted anubias are placed once per anchor rather than once per pass.
   for (const anchor of anchors) {
     pick(anubias).add(anchor.x, anchor.y, anchor.z, range(0.5, 0.75), rnd() * Math.PI * 2, 0.3, anubiasTint(color));
   }

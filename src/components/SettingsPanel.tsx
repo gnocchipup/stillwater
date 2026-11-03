@@ -260,7 +260,7 @@ export default function SettingsPanel({
                   />
                 );
               })}
-              <p>Each slider thins one plant group across the whole aquascape. 100% is the habitat exactly as it grew; 0% clears that group. Regenerate to grow a new planting plan.</p>
+              <p>Sliders open at 50% — the classic planting. Push a group to 100% to double its plants in the same beds, or to 0% to clear it entirely.</p>
             </div>
             <h3 className="subsection-title">DEPTH OF FIELD</h3>
             <div className="settings-group">

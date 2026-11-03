@@ -63,7 +63,7 @@ Each species has an on/off toggle and a stepper for how many are in the tank. Fi
 
 #### Vegetation sliders
 
-Each slider controls one group of plants across the whole aquascape. 100% is the habitat exactly as it grew; lower values thin the group evenly; 0% clears it.
+Each slider controls one group of plants across the whole aquascape. The tank opens with every group at **50%** — the classic single-pass planting — and each slider can be pushed to 100% to double that group in the same beds, or pulled to 0% to clear it.
 
 | Slider | Plants |
 | --- | --- |
@@ -74,7 +74,7 @@ Each slider controls one group of plants across the whole aquascape. 100% is the
 | Ferns | Delicate pinnate fronds on the banks |
 | Anubias | Glossy heart-shaped leaves on the wood |
 
-Vegetation changes are instant — the instanced meshes are re-ordered once when the habitat is grown, so lowering a slider removes a random, spread-out subset instead of stripping one bank at a time. Regenerating the environment respects the current slider values.
+The layout is planted twice when it grows, so every group already has room for twice its starting plants. Changes are instant — the instanced meshes are re-ordered once when the habitat is grown, so a slider removes (or adds) a random, spread-out subset instead of stripping one bank at a time. Regenerating the environment respects the current slider values.
 
 ### Ambience
 
@@ -126,6 +126,20 @@ Useful when tuning the fish models:
 
 - `?debug=lineup&yaw=1.2&dist=8&cx=0&cy=0` — freezes all fish in a row facing the camera so you can inspect their geometry.
 - `?still=60` — stops rendering after N frames and logs draw calls, triangle count and memory to the console (handy for screenshots on software GL).
+
+## Deploying to GitHub Pages
+
+Stillwater is a static, front-end-only app: the production build is a single `dist/index.html` with the JavaScript, CSS and favicon inlined, so GitHub Pages can host it for free with no server, no environment variables and no secrets.
+
+The repository ships with `.github/workflows/deploy.yml`, which builds the site and publishes it on every push to `main`:
+
+1. Push the repository to GitHub.
+2. In **Settings → Pages**, set **Source** to **GitHub Actions**.
+3. Push to `main` (or run the *Deploy to GitHub Pages* workflow manually from the **Actions** tab).
+
+The site is then served from `https://<user>.github.io/<repo>/`. Because everything is inlined and `base` is relative, it works from a project sub-path as well as from a user or custom domain.
+
+To publish by hand instead, run `npm run build` and upload `dist/index.html` anywhere static hosting is available (Pages, Netlify, S3, a USB stick).
 
 ## Browser support
 
