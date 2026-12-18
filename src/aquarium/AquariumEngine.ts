@@ -22,7 +22,7 @@ export class AquariumEngine {
   private readonly renderer: THREE.WebGLRenderer;
   private readonly depthOfField: DepthOfField;
   private readonly scene = new THREE.Scene();
-  private readonly camera = new THREE.PerspectiveCamera(40, 1, 0.1, 90);
+  private readonly camera = new THREE.PerspectiveCamera(49, 1, 0.1, 90);
   private readonly environment: AquariumEnvironment;
   private readonly shadows = new FishShadows(MAX_TOTAL_FISH + 8);
   private readonly fishGroup = new THREE.Group();
@@ -94,7 +94,7 @@ export class AquariumEngine {
     this.depthOfField = new DepthOfField(this.renderer);
 
     this.scene.background = new THREE.Color("#04222a");
-    this.scene.fog = new THREE.FogExp2("#0b4a55", 0.026);
+    this.scene.fog = new THREE.Fog("#104956", 8, 25);
 
     this.envTarget = this.createEnvironmentMap();
     this.scene.environment = this.envTarget.texture;
@@ -206,6 +206,11 @@ export class AquariumEngine {
     const horizontalDistance = 9.1 / (tangent * aspect);
     this.baseDistance = Math.max(verticalDistance, horizontalDistance) + 0.7;
     this.camera.position.set(0, 0.05, this.baseDistance);
+    // Keep attenuation tied to the water column when portrait framing pulls the camera back.
+    const distance = this.lineup?.distance ?? this.baseDistance;
+    const fog = this.scene.fog as THREE.Fog;
+    fog.near = Math.max(0, distance - 4.5);
+    fog.far = distance + 14;
     this.camera.updateProjectionMatrix();
     this.renderer.setSize(width, height, false);
     this.depthOfField.resize(this.settings, this.actualQuality);
@@ -357,7 +362,7 @@ export class AquariumEngine {
     } else {
       this.shadows.update(this.fish);
       if (!this.reducedMotion) {
-        this.camera.position.x = Math.sin(this.elapsed * 0.025) * 0.2;
+        this.camera.position.x = Math.sin(this.elapsed * 0.038) * 0.42;
         this.camera.position.y = 0.05 + Math.sin(this.elapsed * 0.031) * 0.08;
         this.camera.position.z = this.baseDistance;
       }

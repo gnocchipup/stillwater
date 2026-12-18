@@ -113,13 +113,13 @@ const ANATOMY: Record<SpeciesId, Anatomy> = {
         tip: [[0.1, -0.45], [-0.02, -0.64], [-0.18, -0.84], [-0.3, -0.56], [-0.43, -0.2]] },
       // Ventral filaments: broad where they leave the belly, then swept back and tapered to a
       // fine translucent point rather than a long rectangle.
-      { kind: "pelvic", paired: true, spread: 0.035, rays: 5, flap: 0.26, bow: -0.05, ruffle: 0.005,
-        base: [[0.21, -0.26], [0.15, -0.29]], tip: [[0.015, -0.97], [0.0, -0.955]] },
+      { kind: "pelvic", paired: true, spread: 0.035, rays: 5, flap: 0.26, bow: 0.044, ruffle: 0.005,
+        base: [[0.21, -0.26], [0.15, -0.29]], tip: [[-0.17, -0.94], [-0.185, -0.925]] },
       // Pectoral fin as a rounded, ray-splayed fan behind the gill: rays leave a short root,
       // reach furthest at mid-span and curl back at the trailing edge.
-      { kind: "pectoral", paired: true, spread: 0.055, rays: 11, flap: 0.85, bow: -0.014, ruffle: 0.008,
+      { kind: "pectoral", paired: true, spread: 0.055, rays: 11, flap: 0.68, bow: 0.009, ruffle: 0.008,
         base: [[0.305, -0.02], [0.295, -0.05], [0.275, -0.088]],
-        tip: [[0.225, 0.015], [0.175, -0.005], [0.145, -0.05], [0.16, -0.1], [0.205, -0.135]] },
+        tip: [[0.185, 0.01], [0.125, -0.01], [0.095, -0.06], [0.11, -0.11], [0.16, -0.145]] },
     ],
   },
   goldfish: {
