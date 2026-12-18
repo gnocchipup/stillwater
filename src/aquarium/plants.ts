@@ -437,22 +437,26 @@ function plantMaterial(fx: SharedFx, vein: number, glow: number, roughness: numb
     envMapIntensity: 0.6,
   });
   patchStandard(material, {
-    key: "plant-v3-independent-sway",
+    key: "plant-v4-current",
     uniforms: { uTime: fx.uTime, uSway: fx.uSway, uVein: { value: vein }, uGlow: { value: glow } },
     vertexDecl: "uniform float uTime; uniform float uSway; attribute float aLeafPhase; varying vec2 vLeafUv;",
     replaceBeginVertex: /* glsl */ `
       vec3 transformed = vec3(position);
       vLeafUv = uv;
       float ph = 0.0;
+      float hgt = clamp(position.y, 0.0, 1.2);
+      float tipW = pow(hgt, 1.5);
       #ifdef USE_INSTANCING
+        // Project a travelling current onto the rotated axes of each clump.
+        float flow = sin(uTime * 0.54 - instanceMatrix[3].x * 0.55 + instanceMatrix[3].z * 0.32);
+        vec3 axis = vec3(instanceMatrix[0].x, 0.0, instanceMatrix[2].x);
+        transformed += normalize(axis) * flow * uSway * tipW * 0.72;
         ph = instanceMatrix[3].x * 1.37 + instanceMatrix[3].z * 2.11;
       #endif
       float individuality = fract(sin(ph * 1.9 + aLeafPhase * 3.7) * 437.58);
       ph += aLeafPhase;
       float rate = 0.62 + individuality * 0.24;
-      float hgt = clamp(position.y, 0.0, 1.2);
-      float tipW = pow(hgt, 1.5);
-      transformed.x += (sin(uTime * rate + ph + hgt * 1.6) + 0.22 * sin(uTime * 1.2 + ph * 1.9 + hgt * 3.0)) * uSway * tipW;
+      transformed.x += 0.65 * (sin(uTime * rate + ph + hgt * 1.6) + 0.22 * sin(uTime * 1.2 + ph * 1.9 + hgt * 3.0)) * uSway * tipW;
       transformed.z += cos(uTime * (rate * 0.75) + ph * 0.8 + hgt * 1.2) * uSway * tipW * 0.55;
     `,
     fragmentDecl: "varying vec2 vLeafUv; uniform float uVein; uniform float uGlow;",
@@ -461,6 +465,7 @@ function plantMaterial(fx: SharedFx, vein: number, glow: number, roughness: numb
         float cu = abs(vLeafUv.x - 0.5) * 2.0;
         float centre = 1.0 - smoothstep(0.0, 0.14, cu);
         float lateral = smoothstep(0.78, 1.0, sin(vLeafUv.y * 46.0 - cu * 7.0)) * (1.0 - cu) * 0.6;
+        diffuseColor.rgb *= mix(vec3(0.57, 0.66, 0.58), vec3(1.04), smoothstep(0.0, 0.86, vLeafUv.y));
         diffuseColor.rgb *= 1.0 + uVein * (0.3 * centre + 0.14 * lateral) - uVein * 0.08 * cu;
       }
     `,
@@ -556,6 +561,7 @@ export interface PlantResult {
   zones: THREE.Vector3[];
   obstacles: SwimObstacle[];
   /** Thin or clear a plant group without regrowing the habitat. */
+  meshes: THREE.InstancedMesh[];
   applyDensity: (densities: Record<VegetationKind, number>) => void;
 }
 
@@ -582,7 +588,7 @@ export function buildPlants(group: THREE.Group, fx: SharedFx, anchors: THREE.Vec
   ].map((g, i) => new InstanceSet(g, grassMat, 36, group, "carpet", 330 + i));
   const carpet = new InstanceSet(
     grassClump(79, 12, { width: 0.026, bend: 0.4, radius: 0.26, base: hex("#26521a"), tip: hex("#8cbc4c"), minH: 0.45 }),
-    grassMat, 150, group, "carpet", 344,
+    grassMat, 220, group, "carpet", 344,
   );
   const swords = [swordRosette(91, 9), swordRosette(103, 11)].map((g, i) => new InstanceSet(g, swordMat, 24, group, "rosettes", 360 + i));
   const redStems = [
@@ -650,8 +656,13 @@ export function buildPlants(group: THREE.Group, fx: SharedFx, anchors: THREE.Vec
       const tall = (layout.composition + (side > 0 ? 1 : 0)) % 3;
       const background = tall === 0 ? vall : tall === 1 ? feathers : [greenStems];
       const tint = tall === 0 ? green : tall === 1 ? featherTint : limeTint;
-      zone(scatter(background, bank, -3.15, 0.75, dominant ? 4 : 2, 2.7, dominant ? 4.4 : 3.5, tint));
-      scatter(vall, bank - side * 1.1, -3.5, 0.5, dominant ? 2 : 1, 2.5, 3.8, green);
+      zone(scatter(background, bank, -3.15, 0.75, dominant ? 5 : 3, 3.1, dominant ? 5.3 : 4.3, tint));
+      scatter(vall, bank - side * 1.1, -3.5, 0.5, dominant ? 4 : 3, 3.6, dominant ? 5.9 : 4.7, green);
+      // A staggered inner bank steps down toward the open water.
+      scatter(vall, side * range(3.6, 4.6), -3.25, 0.74, 3, 2.5, 4.25, green);
+      scatter(swords, side * range(4.0, 5.2), -1.95, 0.58, 2, 1.5, 2.45, green);
+      scatter(meadow, side * 3.55, 1.2, 0.75, 4, 0.45, 0.95, green);
+      scatter([carpet], side * 4.35, 2.45, 0.95, 12, 0.34, 0.72, green, 0.18);
 
       const mid = pick([swords, crypts, ferns]);
       zone(scatter(mid, side * range(5.7, 7.1), -1.2, 0.6, dominant ? 3 : 2, 1.15, 2.0, green), 0.55, true);
@@ -666,14 +677,14 @@ export function buildPlants(group: THREE.Group, fx: SharedFx, anchors: THREE.Vec
     const backgroundTints = [featherTint, redTint, oliveTint, green];
     const offsets = [-4.5, -2.0, 0.8, 3.3, 5.0];
     for (let i = 0; i < offsets.length; i += 1) {
-      if (rnd() < 0.2) continue;
+      if (i === 2 && rnd() < 0.65) continue;
       const kind = (layout.composition + i + Math.floor(rnd() * 3)) % backgroundMix.length;
       const x = offsets[i] + range(-0.55, 0.55);
-      zone(scatter(backgroundMix[kind], x, range(-3.65, -3.15), 0.45, 2 + Math.floor(rnd() * 2), 1.8, 3.2, backgroundTints[kind]));
+      zone(scatter(backgroundMix[kind], x, range(-3.65, -3.15), 0.45, 2 + Math.floor(rnd() * 2), 1.65, i === 2 ? 2.1 : 3.45, backgroundTints[kind]));
     }
     scatter(redStems, layout.composition % 2 ? -3.8 : 3.7, -2.4, 0.45, 2, 1.3, 2.1, orangeTint);
     for (let i = 0; i < 3; i += 1) {
-      scatter([carpet], range(-4.2, 4.2), range(2.2, 3.2), 0.4, 3 + Math.floor(rnd() * 3), 0.24, 0.45, green, 0.2);
+      scatter([carpet], (rnd() < 0.5 ? -1 : 1) * range(2.85, 4.3), range(2.2, 3.2), 0.4, 3 + Math.floor(rnd() * 3), 0.24, 0.45, green, 0.2);
     }
   }
 
@@ -687,6 +698,7 @@ export function buildPlants(group: THREE.Group, fx: SharedFx, anchors: THREE.Vec
   return {
     zones,
     obstacles,
+    meshes: clumps.map((set) => set.mesh),
     applyDensity: (densities) => {
       for (const set of clumps) set.applyDensity(densities[set.kind] ?? 1);
     },

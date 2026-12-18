@@ -196,7 +196,7 @@ export class AquariumEnvironment {
   /* Substrate                                                         */
   /* ---------------------------------------------------------------- */
 
-  private createSubstrate(occluders: THREE.Vector4[], target: THREE.Group): void {
+  private createSubstrate(occluders: THREE.Vector4[], target: THREE.Group): (plants: THREE.InstancedMesh[]) => void {
     const geometry = new THREE.PlaneGeometry(18.1, 8.1, 160, 72);
     geometry.rotateX(-Math.PI / 2);
     const position = geometry.getAttribute("position") as THREE.BufferAttribute;
@@ -205,17 +205,32 @@ export class AquariumEnvironment {
     }
     geometry.computeVertexNormals();
 
-    const occ: THREE.Vector4[] = [];
-    for (let i = 0; i < 16; i += 1) occ.push(occluders[i] ?? new THREE.Vector4(0, 0, 1, 0));
-    const material = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.97, metalness: 0, envMapIntensity: 0.2 });
+    // Bake sand contact lighting on layout/density changes. A single lookup
+    // replaces the fixed 16-object loop and includes even the smaller stones.
+    const canvas = document.createElement("canvas");
+    canvas.width = 768;
+    canvas.height = 344;
+    const ctx = canvas.getContext("2d")!;
+    const contact = new THREE.CanvasTexture(canvas);
+    const { width, height } = geometry.parameters;
+    ctx.setTransform(canvas.width / width, 0, 0, canvas.height / height, canvas.width / 2, canvas.height / 2);
+    const shade = (x: number, z: number, radius: number, opacity: number) => {
+      const extent = radius * 1.55;
+      const gradient = ctx.createRadialGradient(x, z, 0, x, z, extent);
+      gradient.addColorStop(0, "black");
+      gradient.addColorStop(0.43, "rgba(0,0,0,0.78)");
+      gradient.addColorStop(1, "rgba(0,0,0,0)");
+      ctx.globalAlpha = opacity;
+      ctx.fillStyle = gradient;
+      ctx.fillRect(x - extent, z - extent, extent * 2, extent * 2);
+    };
+    const material = new THREE.MeshStandardMaterial({ map: contact, color: 0xffffff, roughness: 0.97, metalness: 0, envMapIntensity: 0.2 });
     patchStandard(material, {
-      key: "sand-v2",
+      key: "sand-v3-contact",
       caustics: true,
       uniforms: {
         uTime: this.fx.uTime, uCaustic: this.fx.uCaustic, uLighting: this.fx.uLighting,
-        uOcc: { value: occ },
       },
-      fragmentDecl: "uniform vec4 uOcc[16];",
       fragmentColor: /* glsl */ `
         {
           vec2 p = vWPos.xz;
@@ -233,13 +248,10 @@ export class AquariumEnvironment {
           c *= 0.86 + 0.26 * mix(g2, 0.5, fade);
           float rip = 0.5 + 0.5 * sin(p.x * 2.6 + vnoise(p * 0.9) * 7.0 + p.y * 0.8);
           c *= 0.93 + 0.1 * rip;
-          float ao = 1.0;
-          for (int i = 0; i < 16; i++) {
-            vec4 o = uOcc[i];
-            float d = length(p - o.xy);
-            ao *= 1.0 - o.w * (1.0 - smoothstep(o.z * 0.5, o.z * 1.6, d));
-          }
-          c *= 0.32 + 0.68 * ao;
+          float bank = smoothstep(1.0, 5.0, abs(p.x - 0.76 * sin(p.y * 0.85)));
+          float rear = 1.0 - smoothstep(-4.0, 1.5, p.y);
+          c *= mix(vec3(1.0), vec3(0.74, 0.83, 0.76), bank * (0.45 + 0.55 * rear));
+          c *= 0.42 + 0.58 * diffuseColor.r;
           diffuseColor.rgb = pow(c, vec3(2.2));
         }
       `,
@@ -253,6 +265,24 @@ export class AquariumEnvironment {
     );
     skirt.position.set(0, TANK.floorY - 0.48, 4.04);
     target.add(skirt);
+
+    const matrix = new THREE.Matrix4();
+    return (plants) => {
+      ctx.globalAlpha = 1;
+      ctx.fillStyle = "white";
+      ctx.fillRect(-width / 2, -height / 2, width, height);
+      for (const o of occluders) shade(o.x, o.y, o.z, o.w);
+      for (const mesh of plants) {
+        for (let i = 0; i < mesh.count; i++) {
+          mesh.getMatrixAt(i, matrix);
+          const e = matrix.elements;
+          // Skip epiphytes attached above the bed.
+          if (e[13] > substrateHeight(e[12], e[14]) + 0.15) continue;
+          shade(e[12], e[14], Math.min(0.9, 0.12 + 0.28 * e[5]), 0.24);
+        }
+      }
+      contact.needsUpdate = true;
+    };
   }
 
   /** Replaces only the planted hardscape; fish, clocks, bubbles, and water stay alive. */
@@ -269,7 +299,7 @@ export class AquariumEnvironment {
     next.name = `Aquascape ${layout.seed}`;
     try {
       const hardscape = buildHardscape(next, this.fx, layout, fishPositions);
-      this.createSubstrate(hardscape.occluders, next);
+      const updateContact = this.createSubstrate(hardscape.occluders, next);
       const plants = buildPlants(next, this.fx, hardscape.anchors, layout);
       const backdrop = refreshBackdrop ? paintBackdrop(layout.seed ^ 0x82a75) : null;
       const previous = this.habitat;
@@ -282,8 +312,11 @@ export class AquariumEnvironment {
       }
       this.plantZones.splice(0, this.plantZones.length, ...plants.zones);
       this.obstacles.splice(0, this.obstacles.length, ...hardscape.obstacles, ...plants.obstacles);
-      this.vegetationApplier = plants.applyDensity;
-      plants.applyDensity(this.vegetation);
+      this.vegetationApplier = (densities) => {
+        plants.applyDensity(densities);
+        updateContact(plants.meshes);
+      };
+      this.vegetationApplier(this.vegetation);
       if (previous) {
         previous.removeFromParent();
         this.disposeGroup(previous);

@@ -234,6 +234,9 @@ export function buildHardscape(group: THREE.Group, fx: SharedFx, layout: Habitat
     [3, 0, 2.3, -3.1, 0.7, 0.5, 0.65], [2, 1, -0.9, -3.4, 0.62, 0.42, 0.55],
     [0, 2, 7.3, 2.3, 0.7, 0.46, 0.62], [4, 2, -2.8, 1.9, 0.5, 0.3, 0.45],
     [3, 1, 3.4, 1.6, 0.42, 0.26, 0.4],
+    // Low stones carry the rear outcrop diagonally toward the front glass.
+    [2, 1, 5.55, -0.85, 1.04, 0.85, 0.85], [1, 0, 4.85, 0.05, 0.75, 0.53, 0.64],
+    [4, 1, 4.25, 0.85, 0.54, 0.33, 0.48], [3, 0, -4.85, 1.6, 0.68, 0.33, 0.5],
   ];
   for (const [index, rock] of rocks.entries()) {
     const [x, z] = layout.mapPoint(rock[2], rock[3]);
@@ -250,7 +253,7 @@ export function buildHardscape(group: THREE.Group, fx: SharedFx, layout: Habitat
     rock[0] = index < geos.length ? index : Math.floor(rnd() * geos.length);
     rock[1] = index < mats.length ? index : Math.floor(rnd() * mats.length);
   }
-  const placeRock = (gi: number, mi: number, x: number, z: number, sx: number, sy: number, sz: number, dy = 0.06, roty = rnd() * 6.28): THREE.Mesh => {
+  const placeRock = (gi: number, mi: number, x: number, z: number, sx: number, sy: number, sz: number, dy = -0.055, roty = rnd() * 6.28): THREE.Mesh => {
     const mesh = new THREE.Mesh(geos[gi], mats[mi]);
     mesh.position.set(x, substrateHeight(x, z) + sy * 0.15 + dy, z);
     mesh.scale.set(sx, sy, sz);
@@ -268,12 +271,16 @@ export function buildHardscape(group: THREE.Group, fx: SharedFx, layout: Habitat
   // Some compositions include a sheltered cave; others leave the back open.
   const [caveX, caveZ] = layout.mapPoint(-2.5, -3.0);
   if (layout.showCave && clearOfFish(caveX, caveZ, 1.35, 1.7)) {
-    const [leftX, leftZ] = layout.mapPoint(-3.4, -3.0);
-    const [rightX, rightZ] = layout.mapPoint(-1.55, -3.05);
-    placeRock(2, 1, leftX, leftZ, 0.62, 0.95, 0.6);
-    placeRock(4, 1, rightX, rightZ, 0.6, 0.9, 0.58);
-    const lintel = placeRock(3, 1, caveX, caveZ, 1.35, 0.45, 0.6, 1.25, 0.1);
-    lintel.rotation.z = 0.04;
+    // Keep the span fixed even when the layout stretches or mirrors the bank.
+    // Seat the slab just inside both stone tops on sloping ground.
+    const span = 1.8;
+    const left = placeRock(2, 1, caveX - span / 2, caveZ, 0.62, 0.95, 0.6);
+    const right = placeRock(4, 1, caveX + span / 2, caveZ, 0.6, 1.18, 0.58);
+    const leftTop = new THREE.Box3().setFromObject(left, true).max.y;
+    const rightTop = new THREE.Box3().setFromObject(right, true).max.y;
+    const lintel = placeRock(3, 1, caveX, caveZ, 1.35, 0.58, 0.78, 0, 0.1);
+    lintel.position.y = (leftTop + rightTop) / 2 - 0.04;
+    lintel.rotation.set(0, 0, Math.atan2(rightTop - leftTop, span));
     obstacles.push({ position: new THREE.Vector3(caveX, substrateHeight(caveX, caveZ) + 0.9, caveZ), radius: 1.2 });
     occluders.push(new THREE.Vector4(caveX, caveZ, 1.9, 0.5));
   }
@@ -328,11 +335,23 @@ export function buildHardscape(group: THREE.Group, fx: SharedFx, layout: Habitat
     { pts: [pt(-5.5, -0.8, 0.05), pt(-4.6, -0.2, 0.1), pt(-3.7, 0.3, 0.12), pt(-3.0, 0.45, 0.1)], radii: [0.2, 0.17, 0.14, 0.09], flare: 0.4, anchors: [0.5, 0.8] },
     { pts: [pt(-4.4, -1.4, 2.5), pt(-4.9, -1.4, 3.2), pt(-5.3, -1.3, 3.8)], radii: [0.07, 0.045, 0.02], flare: 0, anchors: [] },
   ];
+  // Exposed roots split from the trunk and sink back into the sand.
+  branches.push(
+    { pts: [pt(-5.2, -1, 0.75), pt(-5.65, -0.22, 0.43), pt(-5.3, 0.55, 0.29), pt(-4.65, 1.35, 0.13), pt(-4.05, 2.05, -0.06)], radii: [0.23, 0.19, 0.13, 0.08, 0.025], flare: 0.15, anchors: [0.36] },
+    { pts: [pt(-5.3, 0.55, 0.29), pt(-5.75, 1.1, 0.18), pt(-6.3, 1.7, -0.07)], radii: [0.1, 0.06, 0.02], flare: 0, anchors: [] },
+  );
+  obstacles.push({ position: pt(-5.35, 0.5, 0.25), radius: 0.48 });
   branches.forEach((branch, index) => {
     const geometry = branchGeometry(branch.pts, branch.radii, 3 + index * 5.7, branch.flare);
     const mesh = new THREE.Mesh(geometry, woodMaterial);
     group.add(mesh);
     const curve = new THREE.CatmullRomCurve3(branch.pts, false, "catmullrom", 0.5);
+    for (let step = 0; step <= 10; step++) {
+      const p = curve.getPointAt(step / 10);
+      if (p.y < substrateHeight(p.x, p.z) + 0.5) {
+        occluders.push(new THREE.Vector4(p.x, p.z, 0.32, 0.26));
+      }
+    }
     for (const t of branch.anchors) {
       const p = curve.getPointAt(t);
       anchors.push(new THREE.Vector3(p.x + 0.04, p.y + 0.08, p.z + 0.12));
@@ -373,6 +392,7 @@ export function buildHardscape(group: THREE.Group, fx: SharedFx, layout: Habitat
     x = Math.max(-8.8, Math.min(8.8, x));
     z = Math.max(-3.9, Math.min(3.9, z));
     const size = (0.03 + Math.pow(rnd(), 2.2) * 0.1) * (rnd() < 0.03 ? 1.6 : 1);
+    if (size > 0.065) occluders.push(new THREE.Vector4(x, z, size * 1.3, 0.48));
     dummy.position.set(x, substrateHeight(x, z) + size * 0.2, z);
     dummy.rotation.set(rnd() * 6.28, rnd() * 6.28, rnd() * 6.28);
     dummy.scale.set(size * (0.9 + rnd() * 0.7), size * (0.5 + rnd() * 0.35), size * (0.8 + rnd() * 0.3));

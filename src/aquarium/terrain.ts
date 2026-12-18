@@ -10,10 +10,13 @@ import { TANK } from "./types";
 export function substrateHeight(x: number, z: number): number {
   const base = TANK.floorY + 0.12;
   const back = smoothstep(1.5, -4.0, z);
-  const slope = 0.62 * back;
+  // A shallow winding channel narrows toward the rear between the banks.
+  const channel = Math.abs(x - 0.76 * Math.sin(z * 0.85));
+  const bank = smoothstep(1.1 - 0.45 * back, 4.7 - back, channel);
+  const slope = back * (0.66 + 0.48 * bank) + 0.18 * bank * smoothstep(3.8, 0, z);
   const left = Math.exp(-(((x + 7.2) / 2.4) ** 2));
   const right = Math.exp(-(((x - 7.4) / 2.2) ** 2));
-  const mounds = (0.3 * left + 0.24 * right) * (0.35 + 0.65 * back);
+  const mounds = (0.46 * left + 0.37 * right) * (0.35 + 0.65 * back);
   const dunes =
     (Math.sin(x * 0.9 + z * 0.55) * 0.045 + Math.sin(z * 1.7 - x * 0.4) * 0.03 + Math.sin(x * 2.3 + z * 1.9) * 0.012) *
     smoothstep(4.0, 2.5, z);
