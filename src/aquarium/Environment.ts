@@ -20,7 +20,8 @@ interface BubbleState {
   speed: number;
   radius: number;
   phase: number;
-  delay: number;
+  active: boolean;
+  contact: number;
 }
 
 const BUBBLE_XZ: Array<[number, number]> = [[-6.7, -1.7], [5.7, -1.35], [-2.7, 1.1]];
@@ -117,6 +118,7 @@ export class AquariumEnvironment {
   private readonly bubbleMesh: THREE.InstancedMesh;
   private readonly bubbles: BubbleState[] = [];
   private readonly bubbleOrigins: THREE.Vector3[] = [];
+  private readonly emitters = BUBBLE_XZ.map(() => ({ wait: random(0, 1.4), remaining: 0 }));
   private readonly bubbleDummy = new THREE.Object3D();
   // World x/z, age in seconds and strength of the most recent surface impacts.
   private readonly ripples = Array.from({ length: 6 }, () => new THREE.Vector4(0, 0, 2, 0));
@@ -569,15 +571,21 @@ export class AquariumEnvironment {
       metalness: 0,
       transparent: true,
       opacity: 1,
-      envMapIntensity: 3,
+      envMapIntensity: 1.5,
       depthWrite: false,
     });
     patchStandard(material, {
-      key: "bubble-film",
+      key: "bubble-film-v2",
+      uniforms: { uTint: { value: this.tint }, uLighting: this.fx.uLighting },
+      fragmentDecl: "uniform vec3 uTint; uniform float uLighting;",
       fragmentBeforeOutput: `
         float rim = 1.0 - abs(dot(normal, normalize(vViewPosition)));
-        diffuseColor.a = 0.09 + 0.74 * rim + 0.3 * smoothstep(0.7, 1.0, normal.y);
-        outgoingLight += vec3(0.32, 0.55, 0.6) * rim;
+        float edge = smoothstep(0.20, 0.88, rim);
+        float glint = pow(max(0.0, dot(normal, normalize(vec3(-0.42, 0.73, 0.54)))), 24.0);
+        float light = clamp(uLighting, 0.0, 1.0);
+        diffuseColor.a = (0.035 + 0.68 * edge + 0.56 * glint) * (0.65 + 0.35 * light);
+        outgoingLight = (outgoingLight * 0.62 + vec3(0.42, 0.66, 0.72) * edge
+          + vec3(1.3, 1.55, 1.5) * glint) * mix(vec3(1.0), uTint, 0.72) * (0.42 + 0.58 * light);
       `,
     });
     const mesh = new THREE.InstancedMesh(geometry, material, this.maxBubbles);
@@ -589,27 +597,24 @@ export class AquariumEnvironment {
       const origin = this.bubbleOrigins[source];
       this.bubbles.push({
         source,
-        baseX: origin.x + random(-0.18, 0.18),
-        baseZ: origin.z + random(-0.18, 0.18),
-        y: origin.y,
-        speed: random(0.3, 0.72),
-        radius: random(0.025, 0.085),
-        phase: random(0, Math.PI * 2),
-        delay: random(0, 8),
+        baseX: origin.x, baseZ: origin.z, y: origin.y,
+        speed: 0, radius: 0, phase: 0, active: false, contact: 0,
       });
     }
     this.group.add(mesh);
     return mesh;
   }
 
-  private resetBubble(bubble: BubbleState): void {
+  private releaseBubble(bubble: BubbleState): void {
     const origin = this.bubbleOrigins[bubble.source];
     bubble.baseX = origin.x + random(-0.2, 0.2);
     bubble.baseZ = origin.z + random(-0.2, 0.2);
     bubble.y = origin.y;
-    bubble.speed = random(0.32, 0.75);
     bubble.radius = random(0.025, 0.085);
-    bubble.delay = random(0.6, 6.5);
+    bubble.speed = 0.18 + bubble.radius * 6.4 + random(-0.045, 0.045);
+    bubble.phase = random(0, Math.PI * 2);
+    bubble.active = true;
+    bubble.contact = 0;
   }
 
   /* ---------------------------------------------------------------- */
@@ -652,35 +657,57 @@ export class AquariumEnvironment {
     const activeLimit = settings.bubbles ? this.bubbleLimit : 0;
     for (const hit of this.ripples) hit.z = Math.min(2, hit.z + dt);
 
-    for (let i = 0; i < this.maxBubbles; i += 1) {
+    const motion = reducedMotion ? 0.35 : 1;
+    for (const emitter of this.emitters) emitter.wait -= dt;
+    let count = 0;
+    for (let i = 0; i < this.bubbles.length; i++) {
       const bubble = this.bubbles[i];
-      const phase = elapsed * (1.4 + bubble.speed) + bubble.phase;
-      const motion = reducedMotion ? 0.35 : 1;
-      const x = bubble.baseX + (Math.sin(phase) * 0.08 + Math.sin(phase * 2.7) * 0.021) * motion;
-      const z = bubble.baseZ + Math.cos(phase * 0.8) * 0.065 * motion;
-      let scale = 0;
-      if (i < activeLimit) {
-        if (bubble.delay > 0) {
-          bubble.delay -= dt;
-        } else {
-          bubble.y += bubble.speed * dt;
-          const startY = this.bubbleOrigins[bubble.source].y;
-          const rise = (bubble.y - startY) / (TANK.surfaceY - startY);
-          scale = bubble.radius * (1 + rise * 0.18);
-          if (bubble.y + scale >= TANK.surfaceY) {
-            this.ripple(x, z, scale * 10 * motion);
-            this.resetBubble(bubble);
-            scale = 0;
-          }
-        }
+      if (i >= activeLimit) {
+        bubble.active = false;
+        continue;
       }
-      const squash = 1 + scale * (0.8 + 0.55 * motion * Math.sin(phase * 4));
+      if (!bubble.active) {
+        // Each source breathes independently. Only idle pool slots can join a burst.
+        const emitter = this.emitters[bubble.source];
+        if (emitter.wait > 0) continue;
+        if (!emitter.remaining) emitter.remaining = Math.floor(random(1, 5));
+        this.releaseBubble(bubble);
+        emitter.wait = --emitter.remaining ? random(.16, .38) : random(1.35, 3.15);
+      }
+
+      const start = this.bubbleOrigins[bubble.source].y;
+      bubble.y += bubble.speed * dt;
+      const rise = THREE.MathUtils.clamp((bubble.y - start) / (TANK.surfaceY - start), 0, 1);
+      const scale = bubble.radius * (1 + rise * .08);
+      // A shared, slowly shifting current carries the plume. Larger bubbles wobble more.
+      const current = elapsed * .43 + bubble.source * 2.1 + bubble.y * .63;
+      const phase = elapsed * (1.3 + bubble.speed) + bubble.phase + .45 * Math.sin(current);
+      const drift = Math.sin(current) * .19 + Math.cos(current * 1.73) * .07;
+      const x = bubble.baseX + motion * (rise * drift + Math.sin(phase) * scale * 1.25);
+      const z = bubble.baseZ + motion * (rise * Math.cos(current * .74) * .14 + Math.cos(phase * .87) * scale);
+      const squash = 1 + scale * (.8 + .55 * motion * Math.sin(phase * 4));
+      let height = scale / (squash * squash);
+      let width = scale * squash;
+      if (bubble.y + height >= TANK.surfaceY || bubble.contact > 0) {
+        bubble.contact += dt;
+        const t = bubble.contact / (.12 + scale * 1.2);
+        if (t >= 1) {
+          this.ripple(x, z, scale * 7 * motion);
+          bubble.active = false;
+          continue;
+        }
+        const flatten = THREE.MathUtils.smoothstep(t, 0, 1) * motion;
+        height *= 1 - .58 * flatten;
+        width *= 1 + .23 * flatten;
+        bubble.y = TANK.surfaceY - height;
+      }
       this.bubbleDummy.position.set(x, bubble.y, z);
-      this.bubbleDummy.scale.set(scale * squash, scale / (squash * squash), scale * squash);
+      this.bubbleDummy.scale.set(width, height, width);
       this.bubbleDummy.updateMatrix();
-      this.bubbleMesh.setMatrixAt(i, this.bubbleDummy.matrix);
+      this.bubbleMesh.setMatrixAt(count++, this.bubbleDummy.matrix);
     }
-    this.bubbleMesh.instanceMatrix.needsUpdate = true;
+    this.bubbleMesh.count = count;
+    if (count) this.bubbleMesh.instanceMatrix.needsUpdate = true;
   }
 
   private disposeGroup(group: THREE.Group): void {
