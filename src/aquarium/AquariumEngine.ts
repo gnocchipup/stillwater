@@ -1,3 +1,5 @@
+import { newSeed } from "./storage";
+import { mulberry32 } from "./noise";
 import * as THREE from "three";
 import { AquariumEnvironment } from "./Environment";
 import { BubbleAudio } from "./BubbleAudio";
@@ -112,7 +114,7 @@ export class AquariumEngine {
     this.rimLight.position.set(-7, 1.5, -0.5);
     this.scene.add(this.rimLight);
 
-    this.environment = new AquariumEnvironment(reducedMotion);
+    this.environment = new AquariumEnvironment(reducedMotion, this.settings);
     this.environment.setVegetation(this.settings.vegetation);
     this.scene.add(this.environment.group);
     this.scene.add(this.shadows.mesh);
@@ -135,7 +137,7 @@ export class AquariumEngine {
     } else {
       this.syncAllFish();
     }
-    this.applySettings(false);
+    this.applySettings();
 
     this.resizeObserver = new ResizeObserver(() => this.resize());
     this.resizeObserver.observe(this.container);
@@ -234,7 +236,9 @@ export class AquariumEngine {
     }
     const least = Math.min(...counts);
     const choices = counts.map((_, i) => i).filter((i) => counts[i] === least);
-    const fish = new Fish(species, choices[Math.floor(Math.random() * choices.length)]);
+    const slot = counts.reduce((a, b) => a + b, 0);
+    const seed = this.settings.fishSeed ^ Math.imul(1 + SPECIES.findIndex(s => s.id === species), 0x9e3779b1) ^ slot;
+    const fish = new Fish(species, choices[Math.floor(mulberry32(seed)() * choices.length)], seed);
     this.fish.push(fish);
     this.fishGroup.add(fish.root);
   }
@@ -253,8 +257,12 @@ export class AquariumEngine {
     for (const species of SPECIES) this.syncSpecies(species.id, this.settings.stock[species.id]);
   }
 
-  regenerateHabitat(): void {
-    if (!this.disposed) this.environment.regenerateHabitat(true, this.fish.filter((fish) => !fish.removing).map((fish) => fish.position));
+  regenerateHabitat(): AquariumSettings {
+    const next = { ...this.settings, habitatSeed: newSeed(),
+      clearances: this.fish.filter(f => !f.removing).map(f => f.position.toArray()) };
+    this.environment.regenerateHabitat(next);
+    this.settings = next;
+    return cloneSettings(next);
   }
 
   private applySettings(syncAudio = true): void {

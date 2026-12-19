@@ -1,10 +1,11 @@
+import { mulberry32 } from "./noise";
 import * as THREE from "three";
 import { FIN_FLUTTER, getFishGeometry } from "./fishGeometry";
 import { createBodyMaterial, createFinMaterial, createFishUniforms } from "./fishMaterials";
 import type { FishUniforms } from "./fishMaterials";
 import { SPECIES_BY_ID } from "./species";
 import { substrateHeight } from "./terrain";
-import { getFishTextures, VARIANT_COUNT } from "./textures";
+import { getFishTextures } from "./textures";
 import { TANK } from "./types";
 import type { FishBehaviour, SpeciesDefinition, SpeciesId } from "./types";
 
@@ -26,7 +27,6 @@ export interface FishUpdateContext {
 const UP = new THREE.Vector3(0, 1, 0);
 const FORWARD = new THREE.Vector3(1, 0, 0);
 let nextFishId = 1;
-const paintSeed = (Math.random() * 0x100000000) >>> 0;
 
 /** Global size multiplier so fish read clearly against the large aquascape. */
 const FISH_SCALE = 1.3;
@@ -95,10 +95,11 @@ export class Fish {
   private removalAge = 0;
   private reducedMotion = false;
 
-  constructor(species: SpeciesId, readonly variant = Math.floor(Math.random() * VARIANT_COUNT[species])) {
+  constructor(species: SpeciesId, readonly variant: number, paintSeed: number) {
+    const paint = mulberry32(paintSeed);
     this.species = species;
     this.definition = SPECIES_BY_ID[species];
-    this.size = FISH_SCALE * (1 + random(-this.definition.sizeVariation, this.definition.sizeVariation));
+    this.size = FISH_SCALE * (1 + (paint() * 2 - 1) * this.definition.sizeVariation);
     this.floorClearance = species === "corydoras" ? 0.17 : 0.55;
     this.speed = this.definition.cruiseSpeed * random(0.45, 1.05);
     this.targetSpeed = this.speed;
@@ -109,8 +110,8 @@ export class Fish {
     // because each fish animates its own swim wave through its own uniforms.
     const geometry = getFishGeometry(this.definition);
     const textures = getFishTextures(species, variant);
-    this.uniforms = createFishUniforms(this.definition.length, FIN_FLUTTER[species], this.bendPhase, species, paintSeed ^ this.id);
-    this.bodyMaterial = createBodyMaterial(textures, this.uniforms, random(0.9, 1.06));
+    this.uniforms = createFishUniforms(this.definition.length, FIN_FLUTTER[species], this.bendPhase, species, paintSeed);
+    this.bodyMaterial = createBodyMaterial(textures, this.uniforms, 0.9 + paint() * 0.16);
     this.finMaterial = createFinMaterial(textures, this.uniforms);
 
     const body = new THREE.Mesh(geometry.body, this.bodyMaterial);

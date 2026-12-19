@@ -503,8 +503,8 @@ class InstanceSet {
   add(x: number, y: number, z: number, scale: number, rotY: number, tilt: number, color: THREE.Color): void {
     if (this.n >= this.capacity) return;
     this.dummy.position.set(x, y, z);
-    this.dummy.rotation.set((Math.random() - 0.5) * tilt, rotY, (Math.random() - 0.5) * tilt);
-    this.dummy.scale.set(scale * (0.83 + Math.random() * 0.36), scale, scale * (0.83 + Math.random() * 0.36));
+    this.dummy.rotation.set((this.shuffleRnd() - 0.5) * tilt, rotY, (this.shuffleRnd() - 0.5) * tilt);
+    this.dummy.scale.set(scale * (0.83 + this.shuffleRnd() * 0.36), scale, scale * (0.83 + this.shuffleRnd() * 0.36));
     this.dummy.updateMatrix();
     this.mesh.setMatrixAt(this.n, this.dummy.matrix);
     this.mesh.setColorAt(this.n, color);

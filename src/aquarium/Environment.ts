@@ -130,13 +130,13 @@ export class AquariumEnvironment {
   private qualityFactor = 1;
   private bubbleLimit = 46;
 
-  constructor(reducedMotion: boolean) {
+  constructor(reducedMotion: boolean, settings: AquariumSettings) {
     this.fx.uSway.value = reducedMotion ? 0.022 : 0.07;
     this.group.name = "Procedural aquarium habitat";
-    this.backdropTexture = paintBackdrop();
+    this.backdropTexture = paintBackdrop(settings.habitatSeed ^ 0x82a75);
     this.createBackdrop();
 
-    this.regenerateHabitat(false);
+    this.regenerateHabitat(settings, false);
 
     this.createGlass();
     this.createWaterSurface();
@@ -289,15 +289,9 @@ export class AquariumEnvironment {
   }
 
   /** Replaces only the planted hardscape; fish, clocks, bubbles, and water stay alive. */
-  regenerateHabitat(refreshBackdrop = true, fishPositions: readonly THREE.Vector3[] = []): void {
-    let layout = createHabitatLayout();
-    for (let attempt = 0; attempt < 4; attempt += 1) {
-      const [x, z] = layout.mapPoint(-4.7, -1.25);
-      const floor = substrateHeight(x, z);
-      const clear = fishPositions.every((fish) => fish.y > floor + 3.8 || Math.hypot(fish.x - x, fish.z - z) > 1.2);
-      if (clear) break;
-      layout = createHabitatLayout();
-    }
+  regenerateHabitat(settings: AquariumSettings, refreshBackdrop = true): void {
+    const fishPositions = settings.clearances.map(p => new THREE.Vector3().fromArray(p));
+    const layout = createHabitatLayout(settings.habitatSeed);
     const next = new THREE.Group();
     next.name = `Aquascape ${layout.seed}`;
     try {

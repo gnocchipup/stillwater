@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Maximize, Minimize, Settings2, Volume2, VolumeX } from "lucide-react";
 import { AquariumEngine } from "./aquarium/AquariumEngine";
-import { DEFAULT_SETTINGS } from "./aquarium/types";
+import { loadSettings, saveSettings } from "./aquarium/storage";
 import type { AquariumSettings, EngineStats } from "./aquarium/types";
 import FloatingClock from "./components/FloatingClock";
 import SettingsPanel from "./components/SettingsPanel";
@@ -13,11 +13,8 @@ export default function App() {
   const idleTimer = useRef<number | null>(null);
   const toastTimer = useRef<number | null>(null);
   const regenerateTimer = useRef<number | null>(null);
-  const [settings, setSettings] = useState<AquariumSettings>(() => ({
-    ...DEFAULT_SETTINGS,
-    stock: { ...DEFAULT_SETTINGS.stock },
-    vegetation: { ...DEFAULT_SETTINGS.vegetation },
-  }));
+  const [settings, setSettings] = useState<AquariumSettings>(loadSettings);
+  useEffect(() => saveSettings(settings), [settings]);
   const [panelOpen, setPanelOpen] = useState(false);
   const [controlsVisible, setControlsVisible] = useState(true);
   const [fullscreen, setFullscreen] = useState(false);
@@ -42,7 +39,8 @@ export default function App() {
     setRegenerating(true);
     regenerateTimer.current = window.setTimeout(() => {
       try {
-        engineRef.current?.regenerateHabitat();
+        const next = engineRef.current?.regenerateHabitat();
+        if (next) setSettings(next);
         showToast("A new habitat has grown around your fish.");
       } catch (cause) {
         console.error(cause);

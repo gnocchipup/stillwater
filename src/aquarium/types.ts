@@ -66,6 +66,9 @@ export interface SpeciesDefinition {
 }
 
 export interface AquariumSettings {
+  habitatSeed: number;
+  fishSeed: number;
+  clearances: number[][];
   stock: Record<SpeciesId, number>;
   lighting: number;
   particleDensity: number;
@@ -108,6 +111,9 @@ export const TANK = {
 } as const;
 
 export const DEFAULT_SETTINGS: AquariumSettings = {
+  habitatSeed: 0,
+  fishSeed: 0,
+  clearances: [],
   stock: {
     neon: 5,
     guppy: 3,
