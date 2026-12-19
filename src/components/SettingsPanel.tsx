@@ -321,6 +321,8 @@ export default function SettingsPanel({
             </div>
             <h3 className="subsection-title">DISPLAY</h3>
             <div className="settings-group">
+              <SettingRow icon={<Waves size={16} />} title="Cinematic camera" detail="Slow glides across the aquarium" checked={settings.cinematic} onChange={() => update({ cinematic: !settings.cinematic })} />
+              <SettingRow icon={<Sparkles size={16} />} title="Cursor curiosity" detail="A nearby fish may turn toward the pointer" checked={settings.curiosity} onChange={() => update({ curiosity: !settings.curiosity })} />
               <SettingRow icon={<Clock3 size={16} />} title="Floating clock" detail="Appears briefly at unscheduled intervals" checked={settings.clockEnabled} onChange={() => update({ clockEnabled: !settings.clockEnabled })} />
             </div>
             <button type="button" className="fullscreen-row" onClick={onFullscreen} tabIndex={open ? 0 : -1}>

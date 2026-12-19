@@ -143,7 +143,9 @@ export default function App() {
 
   return (
     <main ref={rootRef} className={`aquarium-app ${uiActive ? "ui-active" : "ui-idle"}`}>
-      <div ref={mountRef} className="scene-mount" onClick={event => {
+      <div ref={mountRef} className="scene-mount" onPointerMove={event => {
+        if (!panelOpen && event.pointerType === "mouse") engineRef.current?.observePointer(event.clientX, event.clientY);
+      }} onClick={event => {
         if (!panelOpen) engineRef.current?.feed(event.clientX, event.clientY);
       }} />
       <div className="scene-vignette" />

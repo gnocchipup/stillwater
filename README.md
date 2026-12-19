@@ -52,7 +52,18 @@ Each species has an on/off toggle and a stepper for how many are in the tank. Fi
 | Zebra Danio | *Danio rerio* | 4 | 12 |
 | Corydoras Catfish | *Corydoras paleatus* | 2 | 8 |
 
+### Living aquarium
+
+Click or tap the water to scatter three flakes. Two fish can forage at once. Corydoras pick up settled food and leftovers fade away. Feeding is always optional.
+
+Stillwater saves the current tank in browser local storage under `stillwater.aquarium.v1`. Habitat and appearance seeds, stock, planting and controls persist. Fish resume swimming from fresh positions. Private browsing and local file restrictions can limit storage.
+
+Under **Ambience**, enable cursor curiosity or a slow cinematic camera. Both are off by default and pause with the system reduced-motion preference.
+
 ### Habitat
+
+- **Aquascape** switches between Stillwater, Amazonian blackwater, lush planted and minimalist riverbed. Switching loads that preset's planting densities.
+- **Follow local time** blends dawn from 5 to 8 am and dusk from 5 to 8 pm. Lighting remains adjustable throughout the cycle.
 
 - **Regenerate environment** grows a completely new planting plan (new hardscape, new plant placement, new backdrop). Your fish stay where they are.
 - **Lighting**, **floating particles** and **animation speed** scale the whole scene in real time.
@@ -63,7 +74,7 @@ Each species has an on/off toggle and a stepper for how many are in the tank. Fi
 
 #### Vegetation sliders
 
-Each slider controls one group of plants across the whole aquascape. The tank opens with every group at **50%** — the classic single-pass planting — and each slider can be pushed to 100% to double that group in the same beds, or pulled to 0% to clear it.
+Each slider controls one group of plants across the whole aquascape. The Stillwater preset starts with every group at **50%** — the classic single-pass planting — and each slider can be pushed to 100% to double that group in the same beds, or pulled to 0% to clear it.
 
 | Slider | Plants |
 | --- | --- |

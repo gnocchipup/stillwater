@@ -302,6 +302,7 @@ export class Fish {
     }
   }
 
+  glance: THREE.Vector3 | null = null;
   food: THREE.Vector3 | null = null;
   feedDelay = 0;
   feedPace = 0;
@@ -368,6 +369,11 @@ export class Fish {
       this.desiredDirection.addScaledVector(this.schoolCentre, 0.64 * strength);
       this.desiredDirection.addScaledVector(this.schoolHeading, 1.25 * strength);
       this.desiredDirection.normalize();
+    }
+    if (this.glance && !this.food && this.targetSpeed > 0) {
+      this.scratch.copy(this.glance).sub(this.position);
+      const interest = THREE.MathUtils.smoothstep(this.scratch.length(), .55, 1.6);
+      this.desiredDirection.lerp(this.scratch.normalize(), .38 * interest).normalize();
     }
     this.desiredDirection.add(this.avoidance);
     if (this.desiredDirection.lengthSq() < 0.0001) this.desiredDirection.copy(this.direction);

@@ -34,7 +34,11 @@ export class AquariumEngine {
   private readonly fish: Fish[] = [];
   private readonly audio = new BubbleAudio();
   private readonly resizeObserver: ResizeObserver;
-  private readonly reducedMotion: boolean;
+  private readonly motion = window.matchMedia("(prefers-reduced-motion: reduce)");
+  private get reducedMotion() { return this.motion.matches; }
+  private glide = 0;
+  private observer: Fish | null = null;
+  private glanceStart = -10;
   private readonly cameraTarget = new THREE.Vector3(0, -0.2, 0);
   private readonly hemisphere: THREE.HemisphereLight;
   private readonly keyLight: THREE.DirectionalLight;
@@ -69,7 +73,7 @@ export class AquariumEngine {
   ) {
     this.container = container;
     this.onStats = onStats;
-    this.reducedMotion = reducedMotion;
+
     this.settings = cloneSettings(initialSettings);
     this.qualityMode = initialSettings.quality;
     this.actualQuality = reducedMotion || navigator.hardwareConcurrency <= 4 ? "balanced" : "high";
@@ -270,6 +274,23 @@ export class AquariumEngine {
     return ray.ray.at((z - ray.ray.origin.z) / ray.ray.direction.z, new THREE.Vector3());
   }
 
+  observePointer(x: number, y: number) {
+    if (!this.settings.curiosity || this.lineup || this.reducedMotion || this.elapsed - this.glanceStart < 8) return;
+    const point = this.projectPointer(x, y, 2.6);
+    let nearest = 3.2;
+    for (const fish of this.fish) {
+      const distance = fish.position.distanceTo(point);
+      if (!fish.food && !fish.removing && distance < nearest) {
+        nearest = distance;
+        this.observer = fish;
+      }
+    }
+    if (this.observer) {
+      this.observer.glance = point;
+      this.glanceStart = this.elapsed;
+    }
+  }
+
   feed(x: number, y: number) {
     if (this.lineup) return;
     const p = this.projectPointer(x, y, .65 + Math.random());
@@ -396,6 +417,11 @@ export class AquariumEngine {
 
     const context = this.fishContext;
     const light = this.updateLight(1 - Math.exp(-rawDt * .75));
+    context.reducedMotion = this.reducedMotion;
+    if (this.observer && (this.elapsed - this.glanceStart > 2.6 || !this.settings.curiosity || this.reducedMotion)) {
+      this.observer.glance = null;
+      this.observer = null;
+    }
     context.dt = dt;
     context.realDt = rawDt;
     context.elapsed = this.elapsed;
@@ -416,11 +442,15 @@ export class AquariumEngine {
       this.poseLineup();
     } else {
       this.shadows.update(this.fish);
-      if (!this.reducedMotion) {
-        this.camera.position.x = Math.sin(this.elapsed * 0.038) * 0.42;
-        this.camera.position.y = 0.05 + Math.sin(this.elapsed * 0.031) * 0.08;
-        this.camera.position.z = this.baseDistance;
-      }
+      this.glide += (Number(this.settings.cinematic) - this.glide) * (1 - Math.exp(-rawDt * .28));
+      const pan = Math.sin(this.elapsed * .038);
+      const motion = this.reducedMotion ? 0 : 1;
+      this.camera.position.set(
+        motion * pan * (.42 + 1.1 * this.glide),
+        .05 + motion * Math.sin(this.elapsed * .031) * (.08 + .17 * this.glide),
+        this.baseDistance - motion * this.glide * (.65 + .35 * Math.sin(this.elapsed * .045)),
+      );
+      this.cameraTarget.x = motion * pan * this.glide * .55;
       this.camera.lookAt(this.cameraTarget);
     }
     this.depthOfField.render(this.scene, this.camera, this.settings, this.fish, rawDt);
