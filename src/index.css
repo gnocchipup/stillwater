@@ -506,3 +506,18 @@ kbd {
   .floating-clock { filter: none; transform: none; }
   .floating-clock.is-visible { transform: none; }
 }
+
+.video-export > p { font-size: 10px; color: #a2bab6; }
+.video-export button { justify-content: space-between; font-size: 12px; color: #b8e4d7; }
+.export-overlay {
+  position: absolute; inset: 0; z-index: 100; display: grid; place-items: end center;
+  padding: 0 16px 5vh; background: linear-gradient(transparent 55%, #02161b80);
+}
+.export-overlay > div {
+  display: grid; gap: 12px; width: min(340px, 100%); padding: 20px;
+  background: #09272bec; border: 1px solid #acdacc30; border-radius: 18px;
+  color: #d2ebe4; font-size: 13px;
+}
+.export-overlay progress { width: 100%; height: 6px; accent-color: #76c5a5; }
+.export-overlay span { color: #a2bab6; font-size: 11px; }
+.export-overlay button { justify-self: end; color: #b8e4d7; cursor: pointer; font-size: 12px; }

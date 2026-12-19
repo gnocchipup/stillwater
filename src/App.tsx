@@ -1,3 +1,4 @@
+import { chooseVideoFile } from "./aquarium/video";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Maximize, Minimize, Settings2, Volume2, VolumeX } from "lucide-react";
 import { AquariumEngine } from "./aquarium/AquariumEngine";
@@ -28,6 +29,47 @@ export default function App() {
     if (toastTimer.current !== null) window.clearTimeout(toastTimer.current);
     toastTimer.current = window.setTimeout(() => setToast(null), 3200);
   }, []);
+
+  const exportRef = useRef<AbortController | null>(null);
+  const [progress, setProgress] = useState<number | null>(null);
+  const [estimate, setEstimate] = useState("");
+  const exportVideo = async (seconds: number) => {
+    const engine = engineRef.current;
+    if (!engine || exportRef.current) return;
+    const controller = new AbortController();
+    exportRef.current = controller;
+    const warn = (event: BeforeUnloadEvent) => {
+      event.preventDefault();
+      event.returnValue = true;
+    };
+    try {
+      const file = await chooseVideoFile();
+      controller.signal.throwIfAborted();
+      setProgress(0);
+      window.addEventListener("beforeunload", warn);
+      const started = performance.now();
+      setEstimate("");
+      await engine.exportVideo(file, seconds, controller.signal, fraction => {
+        setProgress(fraction);
+        const elapsed = (performance.now() - started) / 1000;
+        if (elapsed >= 5 && fraction > 0 && fraction < 1) {
+          const left = Math.ceil(elapsed * (1 - fraction) / fraction);
+          setEstimate(left < 60 ? left + " sec left" : "About " + Math.ceil(left / 60) + " min left");
+        }
+      });
+      showToast("Saved " + file.name);
+    } catch (cause) {
+      if (controller.signal.aborted) showToast("Export cancelled.");
+      else if (!(cause instanceof DOMException && cause.name === "AbortError")) {
+        console.error(cause);
+        showToast(cause instanceof Error ? cause.message : "Export failed. Check available disk space.");
+      }
+    } finally {
+      window.removeEventListener("beforeunload", warn);
+      exportRef.current = null;
+      setProgress(null);
+    }
+  };
 
   const changeSettings = useCallback((next: AquariumSettings) => {
     setSettings(next);
@@ -73,6 +115,7 @@ export default function App() {
       setError("This aquarium needs WebGL. Try enabling hardware acceleration or opening it in a current browser.");
     }
     return () => {
+      exportRef.current?.abort();
       engineRef.current?.dispose();
       engineRef.current = null;
     };
@@ -107,6 +150,7 @@ export default function App() {
 
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
+      if (exportRef.current) return;
       const target = event.target as HTMLElement | null;
       const isEditing = target?.tagName === "INPUT" || target?.tagName === "SELECT" || target?.tagName === "TEXTAREA";
       if (event.key === "Escape") {
@@ -160,58 +204,72 @@ export default function App() {
         </div>
       ) : (
         <>
-          <FloatingClock enabled={settings.clockEnabled} />
-          <div className={`brand-overlay ${uiActive ? "is-visible" : ""}`} aria-hidden={!uiActive}>
-            <span className="brand-mark"><i /><i /><i /></span>
-            <div><strong>STILLWATER</strong><small>PROCEDURAL AQUARIUM</small></div>
+          <div hidden={progress !== null}>
+            <FloatingClock enabled={settings.clockEnabled} />
+            <div className={`brand-overlay ${uiActive ? "is-visible" : ""}`} aria-hidden={!uiActive}>
+              <span className="brand-mark"><i /><i /><i /></span>
+              <div><strong>STILLWATER</strong><small>PROCEDURAL AQUARIUM</small></div>
+            </div>
+            <div className={`idle-hint ${uiActive && !panelOpen ? "is-visible" : ""}`}>
+              <span>Tap to feed · Controls</span><kbd>S</kbd>
+            </div>
+            <nav className={`control-dock ${uiActive ? "is-visible" : ""} ${panelOpen ? "is-shifted" : ""}`} aria-label="Aquarium controls">
+              <button
+                type="button"
+                className={settings.audioEnabled ? "is-active" : ""}
+                onClick={() => changeSettings({ ...settings, audioEnabled: !settings.audioEnabled })}
+                aria-label={settings.audioEnabled ? "Mute bubble sounds" : "Enable bubble sounds"}
+                title={settings.audioEnabled ? "Mute sound (M)" : "Enable sound (M)"}
+                tabIndex={uiActive ? 0 : -1}
+              >
+                {settings.audioEnabled ? <Volume2 size={18} /> : <VolumeX size={18} />}
+              </button>
+              <button
+                type="button"
+                onClick={() => void toggleFullscreen()}
+                aria-label={fullscreen ? "Leave fullscreen" : "Enter fullscreen"}
+                title={fullscreen ? "Leave fullscreen (F)" : "Fullscreen (F)"}
+                tabIndex={uiActive ? 0 : -1}
+              >
+                {fullscreen ? <Minimize size={18} /> : <Maximize size={18} />}
+              </button>
+              <span className="dock-divider" />
+              <button
+                type="button"
+                className={panelOpen ? "is-active" : ""}
+                onClick={() => setPanelOpen((open) => !open)}
+                aria-label={panelOpen ? "Close aquarium settings" : "Open aquarium settings"}
+                aria-expanded={panelOpen}
+                title="Aquarium settings (S)"
+                tabIndex={uiActive ? 0 : -1}
+              >
+                <Settings2 size={18} />
+              </button>
+            </nav>
+            <SettingsPanel
+              open={panelOpen}
+              settings={settings}
+              stats={stats}
+              fullscreen={fullscreen}
+              onChange={changeSettings}
+              onClose={() => setPanelOpen(false)}
+              onFullscreen={() => void toggleFullscreen()}
+              onExport={exportVideo}
+              onRegenerate={regenerateHabitat}
+              regenerating={regenerating}
+            />
           </div>
-          <div className={`idle-hint ${uiActive && !panelOpen ? "is-visible" : ""}`}>
-            <span>Tap to feed · Controls</span><kbd>S</kbd>
-          </div>
-          <nav className={`control-dock ${uiActive ? "is-visible" : ""} ${panelOpen ? "is-shifted" : ""}`} aria-label="Aquarium controls">
-            <button
-              type="button"
-              className={settings.audioEnabled ? "is-active" : ""}
-              onClick={() => changeSettings({ ...settings, audioEnabled: !settings.audioEnabled })}
-              aria-label={settings.audioEnabled ? "Mute bubble sounds" : "Enable bubble sounds"}
-              title={settings.audioEnabled ? "Mute sound (M)" : "Enable sound (M)"}
-              tabIndex={uiActive ? 0 : -1}
-            >
-              {settings.audioEnabled ? <Volume2 size={18} /> : <VolumeX size={18} />}
-            </button>
-            <button
-              type="button"
-              onClick={() => void toggleFullscreen()}
-              aria-label={fullscreen ? "Leave fullscreen" : "Enter fullscreen"}
-              title={fullscreen ? "Leave fullscreen (F)" : "Fullscreen (F)"}
-              tabIndex={uiActive ? 0 : -1}
-            >
-              {fullscreen ? <Minimize size={18} /> : <Maximize size={18} />}
-            </button>
-            <span className="dock-divider" />
-            <button
-              type="button"
-              className={panelOpen ? "is-active" : ""}
-              onClick={() => setPanelOpen((open) => !open)}
-              aria-label={panelOpen ? "Close aquarium settings" : "Open aquarium settings"}
-              aria-expanded={panelOpen}
-              title="Aquarium settings (S)"
-              tabIndex={uiActive ? 0 : -1}
-            >
-              <Settings2 size={18} />
-            </button>
-          </nav>
-          <SettingsPanel
-            open={panelOpen}
-            settings={settings}
-            stats={stats}
-            fullscreen={fullscreen}
-            onChange={changeSettings}
-            onClose={() => setPanelOpen(false)}
-            onFullscreen={() => void toggleFullscreen()}
-            onRegenerate={regenerateHabitat}
-            regenerating={regenerating}
-          />
+          {progress !== null && (
+            <div className="export-overlay">
+              <div role="dialog" aria-label="MP4 export" aria-modal="true">
+                <strong>{progress === 1 ? "Saving video…" : "Exporting MP4 · " + Math.floor(progress * 100) + "%"}</strong>
+                <progress aria-label="Video rendered" max={1} value={progress} />
+                {progress < 1 && estimate && <span>{estimate}</span>}
+                <span>Keep this tab open and your device awake.</span>
+                <button autoFocus disabled={progress === 1} onClick={() => exportRef.current?.abort()}>Cancel export</button>
+              </div>
+            </div>
+          )}
           <div className={`toast ${toast ? "is-visible" : ""}`} role="status">{toast}</div>
         </>
       )}

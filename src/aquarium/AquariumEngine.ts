@@ -1,3 +1,4 @@
+import { encodeVideo, VIDEO } from "./video";
 import { Feeding } from "./Feeding";
 import { presets } from "./presets";
 import { newSeed } from "./storage";
@@ -56,6 +57,7 @@ export class AquariumEngine {
   private lastFrameTime = 0;
   private elapsed = 0;
   private visible = true;
+  private exporting = false;
   private disposed = false;
   private actualQuality: ActualQuality = "high";
   private qualityMode: QualityMode = "auto";
@@ -149,7 +151,7 @@ export class AquariumEngine {
     this.audio.setVolume(this.settings.volume);
     this.audio.setEnabled(this.settings.audioEnabled);
 
-    this.resizeObserver = new ResizeObserver(() => this.resize());
+    this.resizeObserver = new ResizeObserver(() => { if (!this.exporting) this.resize(); });
     this.resizeObserver.observe(this.container);
     document.addEventListener("visibilitychange", this.handleVisibility);
     this.resize();
@@ -209,8 +211,8 @@ export class AquariumEngine {
 
   private resize(): void {
     if (this.disposed) return;
-    const width = Math.max(1, this.container.clientWidth);
-    const height = Math.max(1, this.container.clientHeight);
+    const width = this.exporting ? VIDEO.width : Math.max(1, this.container.clientWidth);
+    const height = this.exporting ? VIDEO.height : Math.max(1, this.container.clientHeight);
     const aspect = width / height;
     this.camera.aspect = aspect;
     const tangent = Math.tan(THREE.MathUtils.degToRad(this.camera.fov * 0.5));
@@ -312,10 +314,10 @@ export class AquariumEngine {
   private readonly deep = new THREE.Color(0x081634);
   private warmth = 0;
 
-  private updateLight(blend: number): number {
+  private updateLight(blend: number, time = Date.now()): number {
     let daylight = 1;
     if (this.settings.automaticLight) {
-      const now = new Date();
+      const now = new Date(time);
       const hour = now.getHours() + now.getMinutes() / 60 + now.getSeconds() / 3600;
       daylight = THREE.MathUtils.smoothstep(hour, 5, 8) * (1 - THREE.MathUtils.smoothstep(hour, 17, 20));
     }
@@ -407,16 +409,37 @@ export class AquariumEngine {
     this.camera.lookAt(this.lineup.cx, this.lineup.cy, 3);
   }
 
-  private frame = (now: number): void => {
-    this.animationFrame = null;
-    if (this.disposed || !this.visible) return;
-    const rawDt = Math.min((now - this.lastFrameTime) / 1000, 0.08);
-    this.lastFrameTime = now;
+  async exportVideo(file: FileSystemFileHandle, seconds: number, signal: AbortSignal, progress: (value: number) => void) {
+    if (this.disposed || this.exporting) throw new Error("The aquarium is unavailable.");
+    this.stop();
+    this.exporting = true;
+    const canvas = this.renderer.domElement;
+    const start = Date.now();
+    try {
+      canvas.style.objectFit = "contain";
+      this.renderer.setPixelRatio(1);
+      this.resize();
+      await encodeVideo(file, canvas, seconds, time => {
+        if (this.disposed || this.renderer.getContext().isContextLost()) throw new Error("Rendering interrupted.");
+        this.draw(1 / VIDEO.frameRate, start + time * 1000);
+      }, signal, progress);
+    } finally {
+      this.exporting = false;
+      canvas.style.objectFit = "";
+      if (!this.disposed) {
+        this.applyQuality(this.actualQuality);
+        this.lastFrameTime = performance.now();
+        this.start();
+      }
+    }
+  }
+
+  private draw(rawDt: number, time?: number) {
     const dt = rawDt * this.settings.animationSpeed;
     this.elapsed += dt;
 
     const context = this.fishContext;
-    const light = this.updateLight(1 - Math.exp(-rawDt * .75));
+    const light = this.updateLight(1 - Math.exp(-rawDt * .75), time);
     context.reducedMotion = this.reducedMotion;
     if (this.observer && (this.elapsed - this.glanceStart > 2.6 || !this.settings.curiosity || this.reducedMotion)) {
       this.observer.glance = null;
@@ -436,7 +459,7 @@ export class AquariumEngine {
     }
 
     this.environment.update(this.elapsed, dt, this.settings, this.reducedMotion, light);
-    this.audio.update(rawDt);
+    if (!this.exporting) this.audio.update(rawDt);
     this.fillLight.position.x = 6 + Math.sin(this.elapsed * 0.05) * 1.5;
     if (this.lineup) {
       this.poseLineup();
@@ -454,6 +477,14 @@ export class AquariumEngine {
       this.camera.lookAt(this.cameraTarget);
     }
     this.depthOfField.render(this.scene, this.camera, this.settings, this.fish, rawDt);
+  }
+
+  private frame = (now: number): void => {
+    this.animationFrame = null;
+    if (this.disposed || !this.visible || this.exporting) return;
+    const rawDt = Math.min((now - this.lastFrameTime) / 1000, 0.08);
+    this.lastFrameTime = now;
+    this.draw(rawDt);
     this.monitorPerformance(rawDt);
     this.frameCount += 1;
     if (this.maxFrames > 0 && this.frameCount >= this.maxFrames) {
@@ -468,7 +499,7 @@ export class AquariumEngine {
   };
 
   private start(): void {
-    if (this.animationFrame !== null || this.disposed || !this.visible) return;
+    if (this.animationFrame !== null || this.exporting || this.disposed || !this.visible) return;
     if (this.lastFrameTime === 0) this.lastFrameTime = performance.now();
     this.animationFrame = requestAnimationFrame(this.frame);
   }

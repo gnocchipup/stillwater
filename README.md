@@ -36,6 +36,14 @@ The interface fades away after a few seconds of inactivity and the pointer is hi
 
 The floating clock appears at a random corner every 38–95 seconds and stays for 13–17 seconds before fading out again. It renders local time only.
 
+## Export an MP4
+
+Open **Settings → Ambience**, choose a duration and select **Export MP4**. Try the five-second clip first to check framing and encoder support. The default one-hour export contains 108,000 frames at 1920 × 1080 and 30 fps. The silent H.264 video includes the aquarium without the clock, controls or cursor.
+
+Use a desktop browser with WebCodecs H.264 encoding and the save-file picker, such as Chrome or Edge. If local file permissions block saving, run `npm run preview` and open its localhost address. Encoding runs locally. [Mediabunny 1.66.8](https://www.npmjs.com/package/mediabunny/v/1.66.8) (MPL-2.0) packages the frames into MP4 and streams the data to disk.
+
+Allow extra space beyond the estimated 3.6 GB per hour at 8 Mbps. Keep the tab open and the computer awake. The renderer advances in fixed steps, so export time depends on your hardware. Background tabs may slow down or pause. Automatic lighting follows the video timeline from the local start time. Cancel discards the pending writes. A newly chosen filename may leave an empty file.
+
 ## Settings
 
 ### Fish

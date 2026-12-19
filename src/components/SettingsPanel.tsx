@@ -2,6 +2,7 @@ import { presets, type Preset } from "../aquarium/presets";
 import { useState } from "react";
 import {
   AudioLines,
+  Film,
   Aperture,
   Check,
   ChevronRight,
@@ -36,6 +37,7 @@ interface SettingsPanelProps {
   onClose: () => void;
   onFullscreen: () => void;
   onRegenerate: () => void;
+  onExport: (seconds: number) => void;
   regenerating: boolean;
 }
 
@@ -142,8 +144,10 @@ export default function SettingsPanel({
   onClose,
   onFullscreen,
   onRegenerate,
+  onExport,
   regenerating,
 }: SettingsPanelProps) {
+  const [seconds, setSeconds] = useState(3600);
   const [tab, setTab] = useState<Tab>("fish");
   const count = totalFish(settings);
   const update = (patch: Partial<AquariumSettings>) => onChange({ ...settings, ...patch });
@@ -330,6 +334,20 @@ export default function SettingsPanel({
               <span><strong>{fullscreen ? "Leave fullscreen" : "Enter fullscreen"}</strong><small>Use the whole display as a screensaver</small></span>
               <ChevronRight size={15} />
             </button>
+            <div className="quality-card video-export">
+              <label htmlFor="video-length"><span><Film size={15} /> MP4 video · 1080p · 30 fps</span></label>
+              <select id="video-length" value={seconds} onChange={event => setSeconds(Number(event.target.value))}>
+                <option value={5}>5 seconds · Test clip</option>
+                <option value={60}>1 minute</option>
+                <option value={600}>10 minutes</option>
+                <option value={1800}>30 minutes</option>
+                <option value={3600}>1 hour</option>
+              </select>
+              <p>Silent aquarium only, without controls or clock. About {seconds >= 1000 ? (seconds / 1000).toFixed(1) + " GB" : seconds + " MB"}. Keep the tab open until saved.</p>
+              <button className="fullscreen-row" type="button" disabled={regenerating} onClick={() => onExport(seconds)}>
+                Export MP4 <ChevronRight size={15} />
+              </button>
+            </div>
             <div className="shortcut-note">
               <span>Keyboard</span>
               <p><kbd>S</kbd> settings <kbd>M</kbd> sound <kbd>C</kbd> clock <kbd>F</kbd> fullscreen</p>
