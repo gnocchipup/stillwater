@@ -635,6 +635,11 @@ export class AquariumEnvironment {
     this.setParticleDensity(this.particleDensity);
   }
 
+  ripple(x: number, z: number, strength: number) {
+    this.ripples[this.nextRipple].set(x, z, 0, strength);
+    this.nextRipple = (this.nextRipple + 1) % this.ripples.length;
+  }
+
   update(elapsed: number, dt: number, settings: AquariumSettings, reducedMotion: boolean, light: number): void {
     this.timeUniform.value = elapsed * (reducedMotion ? 0.45 : 1);
     this.fx.uLighting.value = light;
@@ -643,7 +648,7 @@ export class AquariumEnvironment {
     this.particleMaterial.uniforms.uMotion.value = reducedMotion ? 0.25 : 1;
     if (this.particleDensity !== settings.particleDensity) this.setParticleDensity(settings.particleDensity);
     const activeLimit = settings.bubbles ? this.bubbleLimit : 0;
-    for (const hit of this.ripples) hit.z = settings.bubbles ? Math.min(2, hit.z + dt) : 2;
+    for (const hit of this.ripples) hit.z = Math.min(2, hit.z + dt);
 
     for (let i = 0; i < this.maxBubbles; i += 1) {
       const bubble = this.bubbles[i];
@@ -661,8 +666,7 @@ export class AquariumEnvironment {
           const rise = (bubble.y - startY) / (TANK.surfaceY - startY);
           scale = bubble.radius * (1 + rise * 0.18);
           if (bubble.y + scale >= TANK.surfaceY) {
-            this.ripples[this.nextRipple].set(x, z, 0, scale * 10 * motion);
-            this.nextRipple = (this.nextRipple + 1) % this.ripples.length;
+            this.ripple(x, z, scale * 10 * motion);
             this.resetBubble(bubble);
             scale = 0;
           }

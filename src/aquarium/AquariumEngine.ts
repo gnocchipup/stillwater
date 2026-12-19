@@ -1,3 +1,4 @@
+import { Feeding } from "./Feeding";
 import { presets } from "./presets";
 import { newSeed } from "./storage";
 import { mulberry32 } from "./noise";
@@ -25,6 +26,7 @@ export class AquariumEngine {
   private readonly renderer: THREE.WebGLRenderer;
   private readonly depthOfField: DepthOfField;
   private readonly scene = new THREE.Scene();
+  private readonly feeding = new Feeding();
   private readonly camera = new THREE.PerspectiveCamera(49, 1, 0.1, 90);
   private readonly environment: AquariumEnvironment;
   private readonly shadows = new FishShadows(MAX_TOTAL_FISH + 8);
@@ -117,7 +119,7 @@ export class AquariumEngine {
 
     this.environment = new AquariumEnvironment(reducedMotion, this.settings);
     this.environment.setVegetation(this.settings.vegetation);
-    this.scene.add(this.environment.group);
+    this.scene.add(this.environment.group, this.feeding.group);
     this.scene.add(this.shadows.mesh);
     this.fishContext = {
       dt: 0,
@@ -261,6 +263,21 @@ export class AquariumEngine {
     for (const species of SPECIES) this.syncSpecies(species.id, this.settings.stock[species.id]);
   }
 
+  private projectPointer(x: number, y: number, z: number) {
+    const rect = this.renderer.domElement.getBoundingClientRect();
+    const ray = new THREE.Raycaster();
+    ray.setFromCamera(new THREE.Vector2(2 * (x - rect.left) / rect.width - 1, 1 - 2 * (y - rect.top) / rect.height), this.camera);
+    return ray.ray.at((z - ray.ray.origin.z) / ray.ray.direction.z, new THREE.Vector3());
+  }
+
+  feed(x: number, y: number) {
+    if (this.lineup) return;
+    const p = this.projectPointer(x, y, .65 + Math.random());
+    if (Math.abs(p.x) > 9.2 || Math.abs(p.y) > 5.1) return;
+    p.x = THREE.MathUtils.clamp(p.x, -7.5, 7.5);
+    if (this.feeding.drop(p.x, p.z)) this.environment.ripple(p.x, p.z, this.reducedMotion ? .24 : .7);
+  }
+
   regenerateHabitat(): AquariumSettings {
     const next = { ...this.settings, habitatSeed: newSeed(),
       clearances: this.fish.filter(f => !f.removing).map(f => f.position.toArray()) };
@@ -382,6 +399,7 @@ export class AquariumEngine {
     context.dt = dt;
     context.realDt = rawDt;
     context.elapsed = this.elapsed;
+    if (!this.lineup) this.feeding.update(Math.min(dt, .05), this.fish);
     for (let i = this.fish.length - 1; i >= 0; i -= 1) {
       const fish = this.fish[i];
       if (!this.lineup) fish.update(context);
@@ -440,6 +458,7 @@ export class AquariumEngine {
     this.fish.length = 0;
     disposeFishGeometries();
     disposeFishTextures();
+    this.feeding.dispose();
     this.shadows.dispose();
     this.environment.dispose();
     this.depthOfField.dispose();

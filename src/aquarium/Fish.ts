@@ -302,8 +302,17 @@ export class Fish {
     }
   }
 
+  food: THREE.Vector3 | null = null;
+  feedDelay = 0;
+  feedPace = 0;
+
+  canBite(point: THREE.Vector3) {
+    return this.scratch.copy(this.position).addScaledVector(this.direction, this.definition.length * this.size * .48)
+      .distanceToSquared(point) < .28 ** 2;
+  }
+
   private steer(context: FishUpdateContext): void {
-    this.toDestination.copy(this.destination).sub(this.position);
+    this.toDestination.copy(this.food ?? this.destination).sub(this.position);
     const distance = this.toDestination.length();
     if (distance > 0.0001) this.desiredDirection.copy(this.toDestination).multiplyScalar(1 / distance);
     else this.desiredDirection.copy(this.direction);
@@ -331,7 +340,7 @@ export class Fish {
 
     // Share the separation pass. Local neighbours influence cruising, but fish
     // can break away to dart, investigate plants or approach the glass.
-    const schooling = (this.species === "neon" || this.species === "danio") &&
+    const schooling = !this.food && (this.species === "neon" || this.species === "danio") &&
       (this.behaviour === "explore" || this.behaviour === "depth" || this.behaviour === "turn");
     this.schoolCentre.set(0, 0, 0);
     this.schoolHeading.set(0, 0, 0);
@@ -366,7 +375,7 @@ export class Fish {
     if (this.behaviour === "rest") {
       this.targetSpeed = Math.abs(this.position.y - this.destination.y) > 0.16 ? this.definition.minSpeed : 0;
     }
-    if (distance < 0.42 && this.behaviour !== "inspect" && this.behaviour !== "hover" && this.behaviour !== "pause" && this.behaviour !== "rest") {
+    if (!this.food && distance < 0.42 && this.behaviour !== "inspect" && this.behaviour !== "hover" && this.behaviour !== "pause" && this.behaviour !== "rest") {
       this.stateTimer = 0;
     }
   }
@@ -386,6 +395,7 @@ export class Fish {
   update(context: FishUpdateContext): void {
     const dt = Math.min(context.dt, 0.05);
     this.age += dt;
+    this.feedDelay -= dt;
     this.reducedMotion = context.reducedMotion;
     if (this.removing) {
       this.removalAge += dt;
@@ -427,7 +437,8 @@ export class Fish {
     const approachingGlass = this.direction.z > 0.1 && clearance < 1.1;
     const speedLimit = approachingGlass ? 1.8 * clearance / this.direction.z : this.definition.maxSpeed;
     const activity = 1 - context.night * (this.species === "corydoras" ? 0.08 : 0.52);
-    const goal = Math.min(speedLimit, this.definition.maxSpeed, this.targetSpeed * pace * braking * activity);
+    const speed = this.food ? this.definition.maxSpeed * this.feedPace : this.targetSpeed * activity;
+    const goal = Math.min(speedLimit, this.definition.maxSpeed, speed * pace * braking);
     const response = goal > this.speed ? 3 : approachingGlass ? 5 : 1.65;
     this.speed += (goal - this.speed) * (1 - Math.exp(-response * dt));
     this.velocity.copy(this.direction).multiplyScalar(this.speed);

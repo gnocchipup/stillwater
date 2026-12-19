@@ -143,7 +143,9 @@ export default function App() {
 
   return (
     <main ref={rootRef} className={`aquarium-app ${uiActive ? "ui-active" : "ui-idle"}`}>
-      <div ref={mountRef} className="scene-mount" />
+      <div ref={mountRef} className="scene-mount" onClick={event => {
+        if (!panelOpen) engineRef.current?.feed(event.clientX, event.clientY);
+      }} />
       <div className="scene-vignette" />
       <div className="water-glow" />
       <div className={`habitat-transition ${regenerating ? "is-active" : ""}`} />
@@ -162,7 +164,7 @@ export default function App() {
             <div><strong>STILLWATER</strong><small>PROCEDURAL AQUARIUM</small></div>
           </div>
           <div className={`idle-hint ${uiActive && !panelOpen ? "is-visible" : ""}`}>
-            <span>Aquarium controls</span><kbd>S</kbd>
+            <span>Tap to feed · Controls</span><kbd>S</kbd>
           </div>
           <nav className={`control-dock ${uiActive ? "is-visible" : ""} ${panelOpen ? "is-shifted" : ""}`} aria-label="Aquarium controls">
             <button
