@@ -69,6 +69,11 @@ export class Fish {
   private readonly toDestination = new THREE.Vector3();
   private readonly avoidance = new THREE.Vector3();
   private readonly scratch = new THREE.Vector3();
+  private readonly relativeVelocity = new THREE.Vector3();
+  private readonly passing = new THREE.Vector3();
+  // Scaled half-axes of the torso, excluding the flexible fins.
+  readonly bodyAxes = [new THREE.Vector3(), new THREE.Vector3(), new THREE.Vector3()];
+  private readonly bodyRotation = new THREE.Quaternion();
   private readonly axisY = new THREE.Vector3();
   private readonly axisZ = new THREE.Vector3();
   private readonly orientationMatrix = new THREE.Matrix4();
@@ -357,6 +362,23 @@ export class Fish {
         this.schoolHeading.addScaledVector(other.direction, influence);
         weight += influence;
       }
+      // Steer toward the open side of the predicted closest approach. In a
+      // head-on encounter both fish bear right in their own local frame.
+      if (distanceSq < 16) {
+        const relative = this.relativeVelocity.subVectors(this.velocity, other.velocity);
+        const closing = -this.scratch.dot(relative);
+        if (closing > 0) {
+          const horizon = Math.min(1.4, closing / Math.max(.001, relative.lengthSq()));
+          const offset = this.passing.copy(this.scratch).addScaledVector(relative, horizon);
+          const clearance = .28 * (this.definition.length * this.size + other.definition.length * other.size);
+          const miss = offset.length();
+          if (miss < clearance) {
+            if (miss < .08) offset.addScaledVector(this.relativeVelocity.crossVectors(this.direction, UP), .08 - miss);
+            const urgency = Math.min(1, closing / (distanceSq * .7 + .001));
+            this.avoidance.addScaledVector(offset.normalize(), 1.45 * urgency * (1 - miss / clearance));
+          }
+        }
+      }
       const range = personalSpace + (this.definition.length + other.definition.length) * 0.18;
       if (distanceSq < range * range && distanceSq > 0.00001) {
         const distanceToOther = Math.sqrt(distanceSq);
@@ -455,14 +477,7 @@ export class Fish {
     this.speed += (goal - this.speed) * (1 - Math.exp(-response * dt));
     this.velocity.copy(this.direction).multiplyScalar(this.speed);
     if (!this.removing) this.position.addScaledVector(this.velocity, dt);
-    this.position.set(
-      clamp(this.position.x, TANK.minX, TANK.maxX),
-      clamp(this.position.y, TANK.minY, TANK.maxY),
-      clamp(this.position.z, TANK.minZ, TANK.maxZ),
-    );
-    const ground = substrateHeight(this.position.x, this.position.z) + this.floorClearance;
-    if (this.position.y < ground) this.position.y = ground;
-    this.root.position.copy(this.position);
+    this.constrainPosition();
     this.updateOrientation(dt);
 
     const yaw = Math.atan2(-this.direction.z, this.direction.x);
@@ -490,6 +505,23 @@ export class Fish {
     u.uBreath.value += dt * (4.3 + 1.6 * BEAT[this.species] + 2.1 * speedRatio) * (this.reducedMotion ? 0.55 : 1);
     u.uFlapPhase.value += dt * (this.speed < 0.15 ? 7 : 4 + speedRatio * 3);
     u.uFlapAmp.value = (this.speed < 0.15 ? 0.05 : 0.026 + speedRatio * 0.012) * (this.reducedMotion ? 0.6 : 1);
+  }
+
+  constrainPosition(): void {
+    this.position.x = clamp(this.position.x, TANK.minX, TANK.maxX);
+    this.position.z = clamp(this.position.z, TANK.minZ, TANK.maxZ);
+    const ground = substrateHeight(this.position.x, this.position.z) + this.floorClearance;
+    this.position.y = clamp(this.position.y, Math.max(TANK.minY, ground), TANK.maxY);
+    this.root.position.copy(this.position);
+  }
+
+  updateBodyAxes(): void {
+    const q = this.bodyRotation.multiplyQuaternions(this.root.quaternion, this.rig.quaternion);
+    const { length, height, depth } = this.definition;
+    const scale = this.root.scale.x;
+    this.bodyAxes[0].set(length * .53 * scale, 0, 0).applyQuaternion(q);
+    this.bodyAxes[1].set(0, height * .56 * scale, 0).applyQuaternion(q);
+    this.bodyAxes[2].set(0, 0, depth * .62 * scale).applyQuaternion(q);
   }
 
   /** Debug helper: place the fish at a fixed pose with a given swim phase (used by ?debug=lineup). */

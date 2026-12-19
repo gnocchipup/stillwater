@@ -1,3 +1,4 @@
+import { separateFish } from "./separation";
 import { encodeVideo, VIDEO } from "./video";
 import { Feeding } from "./Feeding";
 import { presets } from "./presets";
@@ -458,6 +459,7 @@ export class AquariumEngine {
       }
     }
 
+    if (!this.lineup) separateFish(this.fish);
     this.environment.update(this.elapsed, dt, this.settings, this.reducedMotion, light);
     if (!this.exporting) this.audio.update(rawDt);
     this.fillLight.position.x = 6 + Math.sin(this.elapsed * 0.05) * 1.5;
