@@ -1,3 +1,4 @@
+import { presets } from "./presets";
 import { newSeed } from "./storage";
 import { mulberry32 } from "./noise";
 import * as THREE from "three";
@@ -266,6 +267,9 @@ export class AquariumEngine {
   }
 
   private applySettings(syncAudio = true): void {
+    const profile = presets[this.settings.preset];
+    this.keyLight.color.set(profile.sun);
+    this.scene.fog!.color.set(profile.fog);
     this.hemisphere.intensity = 0.85 * this.settings.lighting;
     this.keyLight.intensity = 2.3 * this.settings.lighting;
     this.fillLight.intensity = 22 * this.settings.lighting;
@@ -289,6 +293,7 @@ export class AquariumEngine {
         }
       }
     }
+    if (previous.preset !== settings.preset) this.environment.regenerateHabitat(settings);
     if (previous.quality !== settings.quality) {
       this.qualityMode = settings.quality;
       this.goodSamples = 0;

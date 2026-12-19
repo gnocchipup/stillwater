@@ -66,6 +66,7 @@ export interface SpeciesDefinition {
 }
 
 export interface AquariumSettings {
+  preset: import("./presets").Preset;
   habitatSeed: number;
   fishSeed: number;
   clearances: number[][];
@@ -111,6 +112,7 @@ export const TANK = {
 } as const;
 
 export const DEFAULT_SETTINGS: AquariumSettings = {
+  preset: "stillwater",
   habitatSeed: 0,
   fishSeed: 0,
   clearances: [],

@@ -1,3 +1,5 @@
+import { presets } from "./presets";
+import { setRelief } from "./terrain";
 import * as THREE from "three";
 import type { SwimObstacle } from "./Fish";
 import { buildHardscape } from "./hardscape";
@@ -130,6 +132,8 @@ export class AquariumEnvironment {
   private qualityFactor = 1;
   private bubbleLimit = 46;
 
+  readonly tint = new THREE.Vector3();
+
   constructor(reducedMotion: boolean, settings: AquariumSettings) {
     this.fx.uSway.value = reducedMotion ? 0.022 : 0.07;
     this.group.name = "Procedural aquarium habitat";
@@ -158,21 +162,21 @@ export class AquariumEnvironment {
     const make = (uMin: number, uMax: number): THREE.ShaderMaterial =>
       new THREE.ShaderMaterial({
         uniforms: {
-          uMap: { value: this.backdropTexture },
+          uMap: { value: this.backdropTexture }, uTint: { value: this.tint },
           uTime: this.fx.uTime,
           uLighting: this.fx.uLighting,
           uRange: { value: new THREE.Vector2(uMin, uMax) },
         },
         vertexShader: `varying vec2 vUv; varying vec3 vW;
           void main() { vUv = uv; vW = (modelMatrix * vec4(position, 1.0)).xyz; gl_Position = projectionMatrix * viewMatrix * vec4(vW, 1.0); }`,
-        fragmentShader: `uniform sampler2D uMap; uniform float uTime; uniform float uLighting; uniform vec2 uRange;
+        fragmentShader: `uniform vec3 uTint; uniform sampler2D uMap; uniform float uTime; uniform float uLighting; uniform vec2 uRange;
           varying vec2 vUv; varying vec3 vW;
           void main() {
             vec2 uv = vec2(mix(uRange.x, uRange.y, vUv.x), vUv.y);
             vec3 tex = texture2D(uMap, uv).rgb;
             float y = vW.y;
             float shimmer = 0.5 + 0.5 * sin(vW.x * 0.9 + uTime * 0.12 + sin(vW.y * 0.7 + uTime * 0.08) * 1.5);
-            tex *= 0.9 + 0.16 * shimmer;
+            tex = mix(tex, vec3(dot(tex, vec3(.25,.6,.15))), clamp(uTint.r - 1., 0., 1.)) * uTint * (0.9 + 0.16 * shimmer);
             float water = smoothstep(4.78, 4.55, y);
             tex = mix(vec3(0.004, 0.012, 0.016), tex, water);
             float line = exp(-pow((y - 4.63) * 12.0, 2.0));
@@ -291,7 +295,11 @@ export class AquariumEnvironment {
   /** Replaces only the planted hardscape; fish, clocks, bubbles, and water stay alive. */
   regenerateHabitat(settings: AquariumSettings, refreshBackdrop = true): void {
     const fishPositions = settings.clearances.map(p => new THREE.Vector3().fromArray(p));
-    const layout = createHabitatLayout(settings.habitatSeed);
+    const layout = createHabitatLayout(settings.habitatSeed, settings.preset);
+    const profile = presets[settings.preset];
+    setRelief(profile.relief);
+    this.tint.fromArray(profile.tint);
+    for (const origin of this.bubbleOrigins) origin.y = substrateHeight(origin.x, origin.z) + 0.05;
     const next = new THREE.Group();
     next.name = `Aquascape ${layout.seed}`;
     try {

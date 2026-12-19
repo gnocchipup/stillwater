@@ -1,6 +1,10 @@
 import { smoothstep } from "./noise";
 import { TANK } from "./types";
 
+// The single active tank shares this profile across meshes, shadows and swimming.
+let relief = 1;
+export function setRelief(value: number) { relief = value; }
+
 /**
  * Height of the sand surface at a world (x, z) position.
  * The substrate slopes upward toward the back glass and gathers in gentle side
@@ -20,5 +24,5 @@ export function substrateHeight(x: number, z: number): number {
   const dunes =
     (Math.sin(x * 0.9 + z * 0.55) * 0.045 + Math.sin(z * 1.7 - x * 0.4) * 0.03 + Math.sin(x * 2.3 + z * 1.9) * 0.012) *
     smoothstep(4.0, 2.5, z);
-  return base + slope + mounds + dunes;
+  return base + relief * (slope + mounds) + dunes;
 }

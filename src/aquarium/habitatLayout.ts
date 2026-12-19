@@ -1,6 +1,8 @@
+import type { Preset } from "./presets";
 import { mulberry32 } from "./noise";
 
 export interface HabitatLayout {
+  preset: Preset;
   seed: number;
   composition: number;
   dominantSide: number;
@@ -10,7 +12,7 @@ export interface HabitatLayout {
 }
 
 /** Keeps a clear central swim corridor while varying the planted banks and focal objects. */
-export function createHabitatLayout(seed = (Math.random() * 0xffffffff) >>> 0): HabitatLayout {
+export function createHabitatLayout(seed: number, preset: Preset): HabitatLayout {
   const random = mulberry32(seed);
   const composition = Math.floor(random() * 4);
   const mirror = random() < 0.5 ? -1 : 1;
@@ -24,11 +26,11 @@ export function createHabitatLayout(seed = (Math.random() * 0xffffffff) >>> 0): 
   const depthScale = 0.86 + random() * 0.18;
 
   return {
-    seed,
+    seed, preset,
     composition,
     dominantSide,
-    showCave: random() > 0.62,
-    showPot: random() > 0.48,
+    showCave: preset === "stillwater" && random() > 0.62,
+    showPot: preset === "stillwater" && random() > 0.48,
     mapPoint(x, z) {
       const centerX = x * (composition === 1 ? 0.8 : 1.05) + centerShift;
       const bankX = x < 0

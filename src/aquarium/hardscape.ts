@@ -1,3 +1,4 @@
+import { presets } from "./presets";
 import * as THREE from "three";
 import { mergeVertices } from "three/examples/jsm/utils/BufferGeometryUtils.js";
 import type { SwimObstacle } from "./Fish";
@@ -240,7 +241,7 @@ export function buildHardscape(group: THREE.Group, fx: SharedFx, layout: Habitat
   ];
   for (const [index, rock] of rocks.entries()) {
     const [x, z] = layout.mapPoint(rock[2], rock[3]);
-    const scale = 0.82 + rnd() * 0.36;
+    const scale = (0.82 + rnd() * 0.36) * presets[layout.preset].rock;
     rock[4] *= scale;
     rock[5] *= scale;
     rock[6] *= scale;
@@ -326,7 +327,7 @@ export function buildHardscape(group: THREE.Group, fx: SharedFx, layout: Habitat
   });
   const pt = (x: number, z: number, dy: number): THREE.Vector3 => {
     const [mappedX, mappedZ] = layout.mapPoint(x, z);
-    return new THREE.Vector3(mappedX, substrateHeight(mappedX, mappedZ) + dy, mappedZ);
+    return new THREE.Vector3(mappedX, substrateHeight(mappedX, mappedZ) + dy * presets[layout.preset].wood, mappedZ);
   };
   const branches: Array<{ pts: THREE.Vector3[]; radii: number[]; flare: number; anchors: number[] }> = [
     { pts: [pt(-5.6, -0.9, -0.15), pt(-5.2, -1.0, 0.75), pt(-4.7, -1.25, 1.65), pt(-4.4, -1.4, 2.5), pt(-4.0, -1.55, 3.3)], radii: [0.36, 0.27, 0.2, 0.15, 0.09], flare: 0.7, anchors: [0.22, 0.45] },

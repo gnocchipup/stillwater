@@ -1,3 +1,4 @@
+import { presets, type Preset } from "../aquarium/presets";
 import { useState } from "react";
 import {
   AudioLines,
@@ -226,6 +227,15 @@ export default function SettingsPanel({
         {tab === "environment" && (
           <section className="tab-content" role="tabpanel">
             <p className="section-intro">Shape the habitat without interrupting life in the water.</p>
+            <label className="dof-quality">
+              Aquascape
+              <select value={settings.preset} disabled={regenerating} onChange={event => {
+                const preset = event.target.value as Preset;
+                update({ preset, vegetation: { ...presets[preset].planting } });
+              }}>
+                {Object.entries(presets).map(([id, profile]) => <option key={id} value={id}>{profile.name}</option>)}
+              </select>
+            </label>
             <button type="button" className="regenerate-button" onClick={onRegenerate} disabled={regenerating}>
               <span className="regenerate-icon"><RotateCcw size={16} /></span>
               <span><strong>{regenerating ? "Creating a new habitat..." : "Regenerate environment"}</strong><small>New plants, rocks, and driftwood. Your fish stay.</small></span>
@@ -260,7 +270,7 @@ export default function SettingsPanel({
                   />
                 );
               })}
-              <p>Sliders open at 50% — the classic planting. Push a group to 100% to double its plants in the same beds, or to 0% to clear it entirely.</p>
+              <p>Each aquascape starts with its own planting. Adjust any group to taste.</p>
             </div>
             <h3 className="subsection-title">DEPTH OF FIELD</h3>
             <div className="settings-group">

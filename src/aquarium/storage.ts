@@ -1,3 +1,4 @@
+import { presets } from "./presets";
 import { DEFAULT_SETTINGS, VEGETATION_KINDS, type AquariumSettings } from "./types";
 import { MAX_TOTAL_FISH, SPECIES } from "./species";
 
@@ -10,6 +11,7 @@ export function loadSettings(): AquariumSettings {
   settings.fishSeed = newSeed();
   try {
     const data = JSON.parse(localStorage.getItem(key) ?? "{}") ?? {};
+    if (typeof data.preset === "string" && Object.keys(presets).includes(data.preset)) settings.preset = data.preset;
     const ranges = {
       habitatSeed: [0, 0xffffffff], fishSeed: [0, 0xffffffff],
       lighting: [0.4, 1.5], particleDensity: [0, 1], animationSpeed: [0.35, 1.6],
