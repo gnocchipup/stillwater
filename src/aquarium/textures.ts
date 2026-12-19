@@ -1,4 +1,5 @@
 import * as THREE from "three";
+import { patchStandard } from "./shaderChunks";
 import { clamp01, fbm2, noise2, smoothstep } from "./noise";
 import type { SpeciesId } from "./types";
 
@@ -96,19 +97,23 @@ function scalePattern(px: Px, u: number, th: number, nx: number, ny: number, str
   const j0 = Math.round(b);
   let best = 9;
   let bestDa = 0;
+  let row = j0;
   for (let dj = -1; dj <= 1; dj += 1) {
     const j = j0 + dj;
     const off = j & 1 ? 0.5 : 0;
     const ca = Math.round(a - off) + off;
     const da = a - ca;
     const db = b - j;
-    const d = Math.hypot(da * 0.92, db);
-    if (d < best) { best = d; bestDa = da; }
+    const d = Math.hypot(da * (da < 0 ? 0.78 : 1.12), db);
+    if (d < best) { best = d; bestDa = da; row = j; }
   }
   const rim = smoothstep(0.26, 0.58, best);
   const rear = 0.62 - 0.38 * Math.max(-1, Math.min(1, bestDa * 2.2));
-  const k = 1 - strength * rim * rear * 1.25;
-  const glint = (1 - smoothstep(0, 0.26, best)) * strength * 0.2;
+  // Fade the scales at the gill cover. Vary the pigment and sheen per scale.
+  strength *= 1 - smoothstep(0.74, 0.82, u);
+  const grain = fract(Math.sin((a - bestDa) * 12.9898 + row * 78.233) * 43758.545);
+  const k = 1 - strength * (rim * rear * 1.32 + (grain - 0.5) * 0.68);
+  const glint = (1 - smoothstep(0.04, 0.36, best)) * strength * (0.06 + grain * 0.32);
   px.r = px.r * k + glint;
   px.g = px.g * k + glint;
   px.b = px.b * k + glint;
@@ -193,14 +198,28 @@ function bettaBody(variant: number): BodyPainter {
 }
 
 const ANGEL = {
+  slate: hex("#223041"), pearl: hex("#9cc8d0"), copper: hex("#d77524"),
   silver: hex("#cfd4c8"), dusk: hex("#697a6c"), bar: hex("#14181a"), cream: hex("#efe9d6"),
   gold: hex("#f1c566"), goldBack: hex("#dc9c44"), goldBelly: hex("#fbe8b4"), orange: hex("#f08a2a"),
 };
 const ANGEL_BARS: ReadonlyArray<readonly [number, number, number]> = [
-  [0.9, 0.022, 0.8], [0.645, 0.05, 0.9], [0.395, 0.05, 0.85], [0.12, 0.036, 0.8],
+  [0.853, 0.029, 0.83], [0.645, 0.052, 0.9], [0.395, 0.062, 0.92], [0.12, 0.036, 0.8],
 ];
 function angelBody(variant: number): BodyPainter {
   return (px, u, lat, th) => {
+    if (variant === 3 || variant === 4) {
+      const marble = fbm2(u * 4.7, th * 1.6, 4, variant * 17);
+      if (variant === 3) {
+        setC(px, ANGEL.slate);
+        blend(px, ANGEL.pearl, smoothstep(0.43, 0.71, marble) * 0.78);
+        blend(px, ANGEL.bar, smoothstep(0.14, 0.94, lat) * 0.68);
+      } else {
+        setC(px, ANGEL.cream);
+        blend(px, ANGEL.copper, smoothstep(0.44, 0.56, marble + 0.19 * lat + 0.24 * (u - 0.5)));
+        blend(px, ANGEL.bar, smoothstep(0.58, 0.65, noise2(u * 8, th * 3, 54)) * smoothstep(0.4, 0.55, marble));
+      }
+      return;
+    }
     if (variant === 1) {
       setC(px, ANGEL.gold);
       blend(px, ANGEL.goldBack, smoothstep(0.3, 0.95, lat) * 0.85);
@@ -215,7 +234,9 @@ function angelBody(variant: number): BodyPainter {
     const barStrength = variant === 2 ? 0.35 : 1;
     for (let i = 0; i < ANGEL_BARS.length; i += 1) {
       const b = ANGEL_BARS[i];
-      blend(px, ANGEL.bar, (1 - smoothstep(b[1] * 0.5, b[1], Math.abs(u - b[0]))) * b[2] * barStrength);
+      const centre = b[0] + lat * (i === 0 ? -0.06 : 0.032) + 0.009 * Math.sin(th * 5 + i);
+      const width = b[1] * (1 + 0.23 * lat + 0.13 * Math.sin(th * 8 + i));
+      blend(px, ANGEL.bar, (1 - smoothstep(width * 0.42, width, Math.abs(u - centre))) * b[2] * barStrength);
     }
     if (variant === 2) {
       const n = fbm2(u * 4.5, th * 2.2, 3, 5);
@@ -377,10 +398,14 @@ function angelFin(variant: number): FinPainter {
       return;
     }
     mixO(o, k === 0 ? smoky : smoky2, hex("#aab6b2"), u);
-    const stripes = (1 - smoothstep(0.2, 0.3, fract(u * 3.2))) * (k === 0 ? 1 : 0.7);
+    const stripes = k === 0
+      ? 1 - smoothstep(0.12, 0.28, fract(u * 3.2 + 0.23 * Math.sin(lv * Math.PI)))
+      : (1 - smoothstep(0.035, 0.11, Math.abs(lv - 0.49 + 0.13 * u))) * (1 - u);
     tintO(o, band, stripes * 0.6);
+    if (variant === 3) tintO(o, ANGEL.slate, 0.8 - 0.36 * u);
+    if (variant === 4) tintO(o, ANGEL.copper, smoothstep(0.35, 0.68, noise2(u * 4, lv * 5, 18)));
     if (variant === 2) tintO(o, hex("#f08a2a"), smoothstep(0.55, 0.62, noise2(u * 5, lv * 5, 8)) * 0.7);
-    o.a = k === 0 ? 0.46 + stripes * 0.18 : 0.62 + stripes * 0.16;
+    o.a = (k === 0 ? 0.42 : 0.64 - 0.24 * u) + stripes * 0.22;
   };
 }
 
@@ -465,9 +490,9 @@ const DEFS: Record<SpeciesId, SpeciesPaint> = {
     body: bettaBody, fin: bettaFin,
   },
   angelfish: {
-    variants: 3,
-    look: { roughness: 0.34, metalness: 0.25, emissiveIntensity: 0.8, rim: hex("#4a9ab0"), bumpScale: 0.5 },
-    scale: { nx: 20, ny: 22, strength: 0.09 }, emissive: true,
+    variants: 5,
+    look: { roughness: 0.46, metalness: 0.14, emissiveIntensity: 0.42, rim: hex("#4a9ab0"), bumpScale: 0.65 },
+    scale: { nx: 32, ny: 28, strength: 0.16 }, emissive: true,
     eye: { iris: hex("#d2281c"), ring: hex("#5a0c08"), sclera: hex("#2a0d0b"), pupil: 0.26, irisRadius: 0.8 },
     body: angelBody, fin: angelFin,
   },
@@ -568,11 +593,13 @@ function buildFinTexture(def: SpeciesPaint, variant: number): THREE.DataTexture 
       const u = (x + 0.5) / FIN_SIZE;
       painter(kind, u, lv, o);
       const rm = 0.5 + 0.5 * Math.cos(lv * Math.PI * 2 * FIN_RAYS[kind]);
-      const ray = rm * rm;
+      const fork = smoothstep(0.38, 0.95, u);
+      const branches = 0.5 + 0.5 * Math.cos(lv * Math.PI * 4 * FIN_RAYS[kind]);
+      const ray = rm * rm * (1 - 0.48 * fork) + branches ** 4 * 0.48 * fork;
       let a = o.a * (0.6 + 0.62 * ray);
       a *= 1 - 0.3 * smoothstep(0.92, 1, u);
       a *= 0.75 + 0.25 * smoothstep(0, 0.1, u);
-      const shade = 0.86 + 0.14 * (1 - ray);
+      const shade = 0.93 + 0.12 * ray;
       const i = (y * FIN_SIZE + x) * 4;
       data[i] = Math.round(clamp01(o.r * shade) * 255);
       data[i + 1] = Math.round(clamp01(o.g * shade) * 255);
@@ -584,6 +611,20 @@ function buildFinTexture(def: SpeciesPaint, variant: number): THREE.DataTexture 
 }
 
 const EYE_SIZE = 128;
+function createEyeMaterial(map: THREE.Texture): THREE.MeshStandardMaterial {
+  const material = new THREE.MeshStandardMaterial({ map, roughness: 0.12, envMapIntensity: 1.3 });
+  patchStandard(material, {
+    key: "eye-cornea",
+    fragmentBeforeOutput: /* glsl */ `
+      vec3 reflectionDir = reflect(-normalize(vViewPosition), normal);
+      float catchlight = pow(max(dot(reflectionDir, normalize(vec3(-0.42, 0.63, 0.65))), 0.0), 24.0);
+      float sky = smoothstep(0.5, 0.95, reflectionDir.y);
+      outgoingLight += vec3(0.8, 0.96, 1.0) * (1.5 * catchlight + 0.16 * sky);
+    `,
+  });
+  return material;
+}
+
 function buildEyeTexture(style: EyeStyle): THREE.DataTexture {
   const data = new Uint8Array(EYE_SIZE * EYE_SIZE * 4);
   for (let y = 0; y < EYE_SIZE; y += 1) {
@@ -607,7 +648,7 @@ function buildEyeTexture(style: EyeStyle): THREE.DataTexture {
       cr *= 1 - pupil * 0.97; cg *= 1 - pupil * 0.97; cb *= 1 - pupil * 0.97;
       const h1 = 1 - smoothstep(0.06, 0.15, Math.hypot(dx + 0.3, dy - 0.34));
       const h2 = (1 - smoothstep(0.02, 0.06, Math.hypot(dx - 0.26, dy + 0.3))) * 0.5;
-      const hl = Math.min(1, h1 + h2);
+      const hl = 0.27 * (h1 + h2);
       cr += (1 - cr) * hl; cg += (1 - cg) * hl; cb += (1 - cb) * hl;
       const i = (y * EYE_SIZE + x) * 4;
       data[i] = Math.round(clamp01(cr) * 255);
@@ -638,7 +679,7 @@ export function getFishTextures(species: SpeciesId, variant: number): FishTextur
     ...body,
     fin: buildFinTexture(def, index),
     look: def.look,
-    eyeMaterial: new THREE.MeshStandardMaterial({ map: eyeTexture, roughness: 0.06, metalness: 0, envMapIntensity: 1.8 }),
+    eyeMaterial: createEyeMaterial(eyeTexture),
   };
   textureCache.set(key, set);
   return set;

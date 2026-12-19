@@ -116,6 +116,9 @@ export class AquariumEnvironment {
   private readonly bubbles: BubbleState[] = [];
   private readonly bubbleOrigins: THREE.Vector3[] = [];
   private readonly bubbleDummy = new THREE.Object3D();
+  // World x/z, age in seconds and strength of the most recent surface impacts.
+  private readonly ripples = Array.from({ length: 6 }, () => new THREE.Vector4(0, 0, 2, 0));
+  private nextRipple = 0;
   private readonly shafts: THREE.Mesh[] = [];
   private habitat: THREE.Group | null = null;
   /** Re-applies plant-group densities to whichever habitat is currently grown. */
@@ -422,24 +425,35 @@ export class AquariumEnvironment {
 
   private createWaterSurface(): void {
     const material = new THREE.ShaderMaterial({
-      uniforms: { uTime: this.fx.uTime, uLighting: this.fx.uLighting },
+      uniforms: { uTime: this.fx.uTime, uLighting: this.fx.uLighting, uRipples: { value: this.ripples } },
       vertexShader: `uniform float uTime; varying vec3 vW; varying float vR;
         void main() {
           vec3 p = position;
-          vR = sin(p.x * 1.7 + uTime * 0.45) * cos(p.y * 2.1 - uTime * 0.32);
+          vR = sin(p.x * 1.7 + uTime * 0.45) * cos(p.y * 2.1 + uTime * 0.32);
           p.z += vR * 0.03;
           vW = (modelMatrix * vec4(p, 1.0)).xyz;
           gl_Position = projectionMatrix * viewMatrix * vec4(vW, 1.0);
         }`,
       fragmentShader: `uniform float uTime; uniform float uLighting; varying vec3 vW; varying float vR;
+        uniform vec4 uRipples[${this.ripples.length}];
         void main() {
           vec3 V = normalize(cameraPosition - vW);
           float grazing = 1.0 - abs(V.y);
           float n = sin(vW.x * 1.7 + uTime * 0.45) * cos(vW.z * 2.1 - uTime * 0.32) + 0.5 * sin(vW.x * 4.3 - uTime * 0.7 + vW.z * 3.1);
+          float rings = 0.0;
+          for (int i = 0; i < ${this.ripples.length}; i++) {
+            vec4 hit = uRipples[i];
+            if (hit.z >= 1.25) continue;
+            float d = length(vW.xz - hit.xy) - 0.72 * hit.z;
+            float wave = cos(32.0 * d) * (1.0 - smoothstep(0.0, 0.22, abs(d)));
+            rings += wave * hit.w * (1.0 - smoothstep(0.0, 1.25, hit.z));
+          }
+          n += 0.55 * rings;
           float streaks = pow(max(0.0, sin(vW.x * 2.6 + n * 2.2 + uTime * 0.35)), 8.0) * (0.5 + 0.5 * sin(vW.z * 1.3 + uTime * 0.2));
           float front = smoothstep(-4.0, 4.0, vW.z);
           vec3 col = mix(vec3(0.03, 0.2, 0.26), vec3(0.12, 0.5, 0.56), 0.3 + 0.4 * front + 0.15 * n);
           col += vec3(0.3, 0.7, 0.72) * streaks * 0.28;
+          col += vec3(0.10, 0.19, 0.21) * max(rings, 0.0);
           float alpha = (0.35 + 0.5 * smoothstep(0.5, 0.9, grazing)) * (0.7 + 0.3 * uLighting);
           gl_FragColor = vec4(col * (0.6 + 0.4 * uLighting), alpha);
           ${FULL_TONE}
@@ -517,18 +531,19 @@ export class AquariumEnvironment {
         varying float vAlpha;
         void main() {
           vec3 p = position;
-          p.x += sin(uTime * 0.17 + aPhase) * 0.13 * uMotion;
-          p.y += sin(uTime * 0.11 + aPhase * 1.7) * 0.09 * uMotion - mod(uTime * 0.012 * aSize + aPhase, 1.0) * 0.0;
+          float drift = uTime * (0.12 + 0.045 * aSize);
+          p.x += (sin(drift + aPhase) * 0.16 + sin(uTime * 0.54 - p.x * 0.55 + p.z * 0.32) * 0.07) * uMotion;
+          p.y += sin(drift * 0.7 + aPhase * 1.7) * 0.13 * uMotion;
           p.z += cos(uTime * 0.13 + aPhase * 0.8) * 0.08 * uMotion;
           vec4 view = modelViewMatrix * vec4(p, 1.0);
           gl_Position = projectionMatrix * view;
           gl_PointSize = clamp(aSize * (22.0 / -view.z), 0.8, 3.6);
-          vAlpha = 0.16 + aSize * 0.07;
+          vAlpha = (0.16 + aSize * 0.07) * mix(0.45, 1.0, smoothstep(-3.25, 3.25, p.z));
         }`,
       fragmentShader: `varying float vAlpha;
         void main() {
           float d = distance(gl_PointCoord, vec2(0.5));
-          float alpha = smoothstep(0.5, 0.1, d) * vAlpha;
+          float alpha = (1.0 - smoothstep(0.1, 0.5, d)) * vAlpha;
           if (alpha < 0.01) discard;
           gl_FragColor = vec4(vec3(0.72, 0.9, 0.82), alpha);
         }`,
@@ -549,9 +564,17 @@ export class AquariumEnvironment {
       roughness: 0.04,
       metalness: 0,
       transparent: true,
-      opacity: 0.38,
+      opacity: 1,
       envMapIntensity: 3,
       depthWrite: false,
+    });
+    patchStandard(material, {
+      key: "bubble-film",
+      fragmentBeforeOutput: `
+        float rim = 1.0 - abs(dot(normal, normalize(vViewPosition)));
+        diffuseColor.a = 0.09 + 0.74 * rim + 0.3 * smoothstep(0.7, 1.0, normal.y);
+        outgoingLight += vec3(0.32, 0.55, 0.6) * rim;
+      `,
     });
     const mesh = new THREE.InstancedMesh(geometry, material, this.maxBubbles);
     mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
@@ -618,25 +641,34 @@ export class AquariumEnvironment {
     this.particleMaterial.uniforms.uMotion.value = reducedMotion ? 0.25 : 1;
     if (this.particleDensity !== settings.particleDensity) this.setParticleDensity(settings.particleDensity);
     const activeLimit = settings.bubbles ? this.bubbleLimit : 0;
+    for (const hit of this.ripples) hit.z = settings.bubbles ? Math.min(2, hit.z + dt) : 2;
 
     for (let i = 0; i < this.maxBubbles; i += 1) {
       const bubble = this.bubbles[i];
+      const phase = elapsed * (1.4 + bubble.speed) + bubble.phase;
+      const motion = reducedMotion ? 0.35 : 1;
+      const x = bubble.baseX + (Math.sin(phase) * 0.08 + Math.sin(phase * 2.7) * 0.021) * motion;
+      const z = bubble.baseZ + Math.cos(phase * 0.8) * 0.065 * motion;
       let scale = 0;
       if (i < activeLimit) {
         if (bubble.delay > 0) {
           bubble.delay -= dt;
         } else {
           bubble.y += bubble.speed * dt;
-          scale = bubble.radius;
-          if (bubble.y > TANK.surfaceY - 0.05) {
+          const startY = this.bubbleOrigins[bubble.source].y;
+          const rise = (bubble.y - startY) / (TANK.surfaceY - startY);
+          scale = bubble.radius * (1 + rise * 0.18);
+          if (bubble.y + scale >= TANK.surfaceY) {
+            this.ripples[this.nextRipple].set(x, z, 0, scale * 10 * motion);
+            this.nextRipple = (this.nextRipple + 1) % this.ripples.length;
             this.resetBubble(bubble);
             scale = 0;
           }
         }
       }
-      const wobble = Math.sin(elapsed * 1.35 + bubble.phase) * 0.075 * (reducedMotion ? 0.35 : 1);
-      this.bubbleDummy.position.set(bubble.baseX + wobble, bubble.y, bubble.baseZ + Math.cos(elapsed + bubble.phase) * 0.035);
-      this.bubbleDummy.scale.setScalar(scale);
+      const squash = 1 + scale * (0.8 + 0.55 * motion * Math.sin(phase * 4));
+      this.bubbleDummy.position.set(x, bubble.y, z);
+      this.bubbleDummy.scale.set(scale * squash, scale / (squash * squash), scale * squash);
       this.bubbleDummy.updateMatrix();
       this.bubbleMesh.setMatrixAt(i, this.bubbleDummy.matrix);
     }

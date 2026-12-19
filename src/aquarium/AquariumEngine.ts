@@ -7,7 +7,7 @@ import type { FishUpdateContext } from "./Fish";
 import { disposeFishGeometries } from "./fishGeometry";
 import { FishShadows } from "./FishShadows";
 import { MAX_TOTAL_FISH, SPECIES } from "./species";
-import { disposeFishTextures } from "./textures";
+import { disposeFishTextures, VARIANT_COUNT } from "./textures";
 import { DEFAULT_SETTINGS, VEGETATION_KINDS } from "./types";
 import type { AquariumSettings, EngineStats, QualityMode, SpeciesId } from "./types";
 
@@ -130,7 +130,8 @@ export class AquariumEngine {
 
     this.applyQuality(this.qualityMode === "auto" ? this.actualQuality : this.qualityMode);
     if (this.lineup) {
-      for (const species of SPECIES) this.addFish(species.id);
+      const sample = SPECIES.find((s) => s.id === params.get("species"));
+      for (const species of SPECIES) this.addFish(sample?.id ?? species.id);
     } else {
       this.syncAllFish();
     }
@@ -226,7 +227,14 @@ export class AquariumEngine {
   }
 
   private addFish(species: SpeciesId): void {
-    const fish = new Fish(species);
+    // Exhaust the available base patterns before repeating one, even after removals.
+    const counts = Array<number>(VARIANT_COUNT[species]).fill(0);
+    for (const fish of this.fish) {
+      if (fish.species === species && !fish.removing) counts[fish.variant]++;
+    }
+    const least = Math.min(...counts);
+    const choices = counts.map((_, i) => i).filter((i) => counts[i] === least);
+    const fish = new Fish(species, choices[Math.floor(Math.random() * choices.length)]);
     this.fish.push(fish);
     this.fishGroup.add(fish.root);
   }

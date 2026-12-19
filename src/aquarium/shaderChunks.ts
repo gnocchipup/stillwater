@@ -70,7 +70,8 @@ const CAUSTIC_APPLY = /* glsl */ `
   vec3 wN = inverseTransformDirection(normal, viewMatrix);
   float upFace = clamp(wN.y * 0.65 + 0.35, 0.0, 1.0);
   float depthFade = exp(-max(0.0, 4.65 - vWPos.y) * 0.07);
-  float cc = causticPattern(vWPos.xz * 0.27 + vWPos.y * 0.04, uTime * 0.5);
+  float wave = sin(vWPos.x * 1.7 + uTime * 0.45) * cos(vWPos.z * 2.1 - uTime * 0.32);
+  float cc = causticPattern(vWPos.xz * 0.27 + vWPos.y * 0.04 + wave * 0.045, uTime * 0.5);
   outgoingLight += diffuseColor.rgb * vec3(0.55, 0.95, 0.88) * cc * upFace * depthFade * uCaustic * uLighting * 0.85;
 }
 `;
