@@ -121,6 +121,7 @@ export class AquariumEngine {
     this.scene.add(this.shadows.mesh);
     this.fishContext = {
       dt: 0,
+      night: 0,
       realDt: 0,
       elapsed: 0,
       fish: this.fish,
@@ -138,7 +139,9 @@ export class AquariumEngine {
     } else {
       this.syncAllFish();
     }
-    this.applySettings();
+    this.updateLight(1);
+    this.audio.setVolume(this.settings.volume);
+    this.audio.setEnabled(this.settings.audioEnabled);
 
     this.resizeObserver = new ResizeObserver(() => this.resize());
     this.resizeObserver.observe(this.container);
@@ -266,20 +269,33 @@ export class AquariumEngine {
     return cloneSettings(next);
   }
 
-  private applySettings(syncAudio = true): void {
-    const profile = presets[this.settings.preset];
-    this.keyLight.color.set(profile.sun);
-    this.scene.fog!.color.set(profile.fog);
-    this.hemisphere.intensity = 0.85 * this.settings.lighting;
-    this.keyLight.intensity = 2.3 * this.settings.lighting;
-    this.fillLight.intensity = 22 * this.settings.lighting;
-    this.rimLight.intensity = 13 * this.settings.lighting;
-    this.scene.environmentIntensity = 0.55 * (0.5 + 0.5 * this.settings.lighting);
-    this.renderer.toneMappingExposure = 0.8 + this.settings.lighting * 0.15;
-    if (syncAudio) {
-      this.audio.setEnabled(this.settings.audioEnabled);
-      this.audio.setVolume(this.settings.volume);
+  private readonly moon = new THREE.Color(0x83aeff);
+  private readonly amber = new THREE.Color(0xff9956);
+  private readonly deep = new THREE.Color(0x081634);
+  private warmth = 0;
+
+  private updateLight(blend: number): number {
+    let daylight = 1;
+    if (this.settings.automaticLight) {
+      const now = new Date();
+      const hour = now.getHours() + now.getMinutes() / 60 + now.getSeconds() / 3600;
+      daylight = THREE.MathUtils.smoothstep(hour, 5, 8) * (1 - THREE.MathUtils.smoothstep(hour, 17, 20));
     }
+    const context = this.fishContext;
+    context.night += (1 - daylight - context.night) * blend;
+    const night = context.night;
+    this.warmth += (3.4 * daylight * (1 - daylight) - this.warmth) * blend;
+    const light = this.settings.lighting * (1 - .72 * night);
+    const profile = presets[this.settings.preset];
+    this.keyLight.color.set(profile.sun).lerp(this.amber, this.warmth).lerp(this.moon, night);
+    this.scene.fog!.color.set(profile.fog).lerp(this.deep, night);
+    this.hemisphere.intensity = .85 * light;
+    this.keyLight.intensity = light * (2.25 + Math.sin(this.elapsed * .17) * .08);
+    this.fillLight.intensity = 22 * light;
+    this.rimLight.intensity = 13 * light;
+    this.scene.environmentIntensity = .55 * (.5 + .5 * this.settings.lighting) * (1 - .78 * night);
+    this.renderer.toneMappingExposure = (.8 + this.settings.lighting * .15) * (1 - .32 * night);
+    return light;
   }
 
   setSettings(settings: AquariumSettings): void {
@@ -307,7 +323,7 @@ export class AquariumEngine {
     }
     if (previous.audioEnabled !== settings.audioEnabled) this.audio.setEnabled(settings.audioEnabled);
     if (previous.volume !== settings.volume) this.audio.setVolume(settings.volume);
-    this.applySettings(false);
+
   }
 
   private monitorPerformance(rawDt: number): void {
@@ -362,6 +378,7 @@ export class AquariumEngine {
     this.elapsed += dt;
 
     const context = this.fishContext;
+    const light = this.updateLight(1 - Math.exp(-rawDt * .75));
     context.dt = dt;
     context.realDt = rawDt;
     context.elapsed = this.elapsed;
@@ -374,9 +391,8 @@ export class AquariumEngine {
       }
     }
 
-    this.environment.update(this.elapsed, dt, this.settings, this.reducedMotion);
+    this.environment.update(this.elapsed, dt, this.settings, this.reducedMotion, light);
     this.audio.update(rawDt);
-    this.keyLight.intensity = this.settings.lighting * (2.25 + Math.sin(this.elapsed * 0.17) * 0.08);
     this.fillLight.position.x = 6 + Math.sin(this.elapsed * 0.05) * 1.5;
     if (this.lineup) {
       this.poseLineup();

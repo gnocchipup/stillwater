@@ -247,6 +247,7 @@ export default function SettingsPanel({
               <RangeControl icon={<Gauge size={15} />} label="Animation speed" value={settings.animationSpeed} min={0.35} max={1.6} step={0.05} display={`${settings.animationSpeed.toFixed(2)}×`} onChange={(animationSpeed) => update({ animationSpeed })} />
             </div>
             <div className="settings-group">
+              <SettingRow icon={<Sun size={15} />} title="Follow local time" detail="Dawn at 5 am, dusk at 5 pm, then moonlight" checked={settings.automaticLight} onChange={() => update({ automaticLight: !settings.automaticLight })} />
               <SettingRow icon={<Waves size={16} />} title="Moving caustics" detail="Soft light patterns across the sand" checked={settings.caustics} onChange={() => update({ caustics: !settings.caustics })} />
               <SettingRow icon={<Sparkles size={16} />} title="Rising bubbles" detail="Intermittent streams from three sources" checked={settings.bubbles} onChange={() => update({ bubbles: !settings.bubbles })} />
               <SettingRow icon={<Leaf size={16} />} title="Plant movement" detail="Gentle current through every leaf" checked={settings.plantMotion} onChange={() => update({ plantMotion: !settings.plantMotion })} />

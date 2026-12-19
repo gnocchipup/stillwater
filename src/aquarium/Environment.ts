@@ -635,9 +635,9 @@ export class AquariumEnvironment {
     this.setParticleDensity(this.particleDensity);
   }
 
-  update(elapsed: number, dt: number, settings: AquariumSettings, reducedMotion: boolean): void {
+  update(elapsed: number, dt: number, settings: AquariumSettings, reducedMotion: boolean, light: number): void {
     this.timeUniform.value = elapsed * (reducedMotion ? 0.45 : 1);
-    this.fx.uLighting.value = settings.lighting;
+    this.fx.uLighting.value = light;
     this.fx.uCaustic.value = settings.caustics ? 1 : 0;
     this.fx.uSway.value = settings.plantMotion ? (reducedMotion ? 0.022 : 0.07) : 0;
     this.particleMaterial.uniforms.uMotion.value = reducedMotion ? 0.25 : 1;

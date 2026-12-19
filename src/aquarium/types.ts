@@ -71,6 +71,7 @@ export interface AquariumSettings {
   fishSeed: number;
   clearances: number[][];
   stock: Record<SpeciesId, number>;
+  automaticLight: boolean;
   lighting: number;
   particleDensity: number;
   animationSpeed: number;
@@ -125,6 +126,7 @@ export const DEFAULT_SETTINGS: AquariumSettings = {
     danio: 4,
     corydoras: 2,
   },
+  automaticLight: false,
   lighting: 1,
   particleDensity: 0.65,
   animationSpeed: 1,

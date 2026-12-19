@@ -16,6 +16,7 @@ export interface SwimObstacle {
 
 export interface FishUpdateContext {
   dt: number;
+  night: number;
   realDt: number;
   elapsed: number;
   fish: Fish[];
@@ -425,7 +426,8 @@ export class Fish {
     const clearance = TANK.maxZ - this.position.z;
     const approachingGlass = this.direction.z > 0.1 && clearance < 1.1;
     const speedLimit = approachingGlass ? 1.8 * clearance / this.direction.z : this.definition.maxSpeed;
-    const goal = Math.min(speedLimit, this.definition.maxSpeed, this.targetSpeed * pace * braking);
+    const activity = 1 - context.night * (this.species === "corydoras" ? 0.08 : 0.52);
+    const goal = Math.min(speedLimit, this.definition.maxSpeed, this.targetSpeed * pace * braking * activity);
     const response = goal > this.speed ? 3 : approachingGlass ? 5 : 1.65;
     this.speed += (goal - this.speed) * (1 - Math.exp(-response * dt));
     this.velocity.copy(this.direction).multiplyScalar(this.speed);
