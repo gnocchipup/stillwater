@@ -176,7 +176,7 @@ export class AquariumEnvironment {
             vec3 tex = texture2D(uMap, uv).rgb;
             float y = vW.y;
             float shimmer = 0.5 + 0.5 * sin(vW.x * 0.9 + uTime * 0.12 + sin(vW.y * 0.7 + uTime * 0.08) * 1.5);
-            tex = mix(tex, vec3(dot(tex, vec3(.25,.6,.15))), clamp(uTint.r - 1., 0., 1.)) * uTint * (0.9 + 0.16 * shimmer);
+            tex = mix(tex, vec3(dot(tex, vec3(.25,.6,.15))), smoothstep(.4, .8, 1. - uTint.b)) * uTint * (0.9 + 0.16 * shimmer);
             float water = smoothstep(4.78, 4.55, y);
             tex = mix(vec3(0.004, 0.012, 0.016), tex, water);
             float line = exp(-pow((y - 4.63) * 12.0, 2.0));
@@ -427,7 +427,7 @@ export class AquariumEnvironment {
 
   private createWaterSurface(): void {
     const material = new THREE.ShaderMaterial({
-      uniforms: { uTime: this.fx.uTime, uLighting: this.fx.uLighting, uRipples: { value: this.ripples } },
+      uniforms: { uTime: this.fx.uTime, uLighting: this.fx.uLighting, uTint: { value: this.tint }, uRipples: { value: this.ripples } },
       vertexShader: `uniform float uTime; varying vec3 vW; varying float vR;
         void main() {
           vec3 p = position;
@@ -437,6 +437,7 @@ export class AquariumEnvironment {
           gl_Position = projectionMatrix * viewMatrix * vec4(vW, 1.0);
         }`,
       fragmentShader: `uniform float uTime; uniform float uLighting; varying vec3 vW; varying float vR;
+        uniform vec3 uTint;
         uniform vec4 uRipples[${this.ripples.length}];
         void main() {
           vec3 V = normalize(cameraPosition - vW);
@@ -457,6 +458,7 @@ export class AquariumEnvironment {
           col += vec3(0.3, 0.7, 0.72) * streaks * 0.28;
           col += vec3(0.10, 0.19, 0.21) * max(rings, 0.0);
           float alpha = (0.35 + 0.5 * smoothstep(0.5, 0.9, grazing)) * (0.7 + 0.3 * uLighting);
+          col = mix(col, vec3(dot(col, vec3(.25,.6,.15))) * uTint, smoothstep(.4, .8, 1. - uTint.b));
           gl_FragColor = vec4(col * (0.6 + 0.4 * uLighting), alpha);
           ${FULL_TONE}
         }`,

@@ -309,7 +309,7 @@ export class Fish {
 
   canBite(point: THREE.Vector3) {
     return this.scratch.copy(this.position).addScaledVector(this.direction, this.definition.length * this.size * .48)
-      .distanceToSquared(point) < .28 ** 2;
+      .distanceToSquared(point) < (.19 + this.definition.length * this.size * .09) ** 2;
   }
 
   private steer(context: FishUpdateContext): void {
@@ -325,7 +325,7 @@ export class Fish {
     const grounded = this.species === "corydoras" || this.behaviour === "graze" || this.behaviour === "rest";
     const floorHere = substrateHeight(this.position.x, this.position.z) + this.floorClearance + (grounded ? 0 : 0.3);
     if (this.position.y < floorHere) this.avoidance.y += (floorHere - this.position.y) * 2.5;
-    if (this.position.y > TANK.maxY - margin) this.avoidance.y -= (this.position.y - TANK.maxY + margin) * 2.5;
+    if (!this.food && this.position.y > TANK.maxY - margin) this.avoidance.y -= (this.position.y - TANK.maxY + margin) * 2.5;
     if (this.position.z < TANK.minZ + margin * 0.55) this.avoidance.z += (TANK.minZ + margin * 0.55 - this.position.z) * 2.6;
     if (this.position.z > TANK.maxZ - margin * 0.55) this.avoidance.z -= (this.position.z - TANK.maxZ + margin * 0.55) * 2.6;
 
@@ -443,9 +443,15 @@ export class Fish {
     const approachingGlass = this.direction.z > 0.1 && clearance < 1.1;
     const speedLimit = approachingGlass ? 1.8 * clearance / this.direction.z : this.definition.maxSpeed;
     const activity = 1 - context.night * (this.species === "corydoras" ? 0.08 : 0.52);
-    const speed = this.food ? this.definition.maxSpeed * this.feedPace : this.targetSpeed * activity;
+    let speed = this.targetSpeed * activity;
+    if (this.food) {
+      // Hold a snout length away when a flake is overhead. Let it drift into reach.
+      const horizontal = Math.hypot(this.toDestination.x, this.toDestination.z);
+      const reach = this.definition.length * this.size * .43;
+      speed = this.definition.maxSpeed * this.feedPace * THREE.MathUtils.smoothstep(horizontal, reach * .65, reach + 1);
+    }
     const goal = Math.min(speedLimit, this.definition.maxSpeed, speed * pace * braking);
-    const response = goal > this.speed ? 3 : approachingGlass ? 5 : 1.65;
+    const response = goal > this.speed ? 3 : approachingGlass || this.food ? 5 : 1.65;
     this.speed += (goal - this.speed) * (1 - Math.exp(-response * dt));
     this.velocity.copy(this.direction).multiplyScalar(this.speed);
     if (!this.removing) this.position.addScaledVector(this.velocity, dt);

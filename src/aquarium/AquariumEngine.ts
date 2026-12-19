@@ -293,7 +293,7 @@ export class AquariumEngine {
 
   feed(x: number, y: number) {
     if (this.lineup) return;
-    const p = this.projectPointer(x, y, .65 + Math.random());
+    const p = this.projectPointer(x, y, -.45 + Math.random() * .95 - this.glide * .9);
     if (Math.abs(p.x) > 9.2 || Math.abs(p.y) > 5.1) return;
     p.x = THREE.MathUtils.clamp(p.x, -7.5, 7.5);
     if (this.feeding.drop(p.x, p.z)) this.environment.ripple(p.x, p.z, this.reducedMotion ? .24 : .7);
