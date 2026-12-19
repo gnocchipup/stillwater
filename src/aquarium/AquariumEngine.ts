@@ -409,7 +409,7 @@ export class AquariumEngine {
     this.camera.lookAt(this.lineup.cx, this.lineup.cy, 3);
   }
 
-  async exportVideo(file: FileSystemFileHandle, seconds: number, signal: AbortSignal, progress: (value: number) => void) {
+  async exportVideo(file: FileSystemFileHandle, seconds: number, signal: AbortSignal, progress: (value: number) => void, includeAudio = true) {
     if (this.disposed || this.exporting) throw new Error("The aquarium is unavailable.");
     this.stop();
     this.exporting = true;
@@ -422,7 +422,7 @@ export class AquariumEngine {
       await encodeVideo(file, canvas, seconds, time => {
         if (this.disposed || this.renderer.getContext().isContextLost()) throw new Error("Rendering interrupted.");
         this.draw(1 / VIDEO.frameRate, start + time * 1000);
-      }, signal, progress);
+      }, signal, progress, includeAudio ? this.settings.volume : null);
     } finally {
       this.exporting = false;
       canvas.style.objectFit = "";

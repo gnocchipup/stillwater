@@ -33,7 +33,7 @@ export default function App() {
   const exportRef = useRef<AbortController | null>(null);
   const [progress, setProgress] = useState<number | null>(null);
   const [estimate, setEstimate] = useState("");
-  const exportVideo = async (seconds: number) => {
+  const exportVideo = async (seconds: number, includeAudio: boolean) => {
     const engine = engineRef.current;
     if (!engine || exportRef.current) return;
     const controller = new AbortController();
@@ -56,7 +56,7 @@ export default function App() {
           const left = Math.ceil(elapsed * (1 - fraction) / fraction);
           setEstimate(left < 60 ? left + " sec left" : "About " + Math.ceil(left / 60) + " min left");
         }
-      });
+      }, includeAudio);
       showToast("Saved " + file.name);
     } catch (cause) {
       if (controller.signal.aborted) showToast("Export cancelled.");

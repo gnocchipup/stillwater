@@ -37,7 +37,7 @@ interface SettingsPanelProps {
   onClose: () => void;
   onFullscreen: () => void;
   onRegenerate: () => void;
-  onExport: (seconds: number) => void;
+  onExport: (seconds: number, includeAudio: boolean) => void;
   regenerating: boolean;
 }
 
@@ -147,6 +147,7 @@ export default function SettingsPanel({
   onExport,
   regenerating,
 }: SettingsPanelProps) {
+  const [includeAudio, setIncludeAudio] = useState(true);
   const [seconds, setSeconds] = useState(3600);
   const [tab, setTab] = useState<Tab>("fish");
   const count = totalFish(settings);
@@ -320,7 +321,7 @@ export default function SettingsPanel({
               <SettingRow icon={<AudioLines size={16} />} title="Underwater bubbles" detail="Randomized position, spacing, and volume" checked={settings.audioEnabled} onChange={() => update({ audioEnabled: !settings.audioEnabled })} />
             </div>
             <div className="control-group audio-volume">
-              <RangeControl icon={<AudioLines size={15} />} label="Bubble volume" value={settings.volume} min={0} max={1} step={0.05} display={`${Math.round(settings.volume * 100)}%`} disabled={!settings.audioEnabled} onChange={(volume) => update({ volume })} />
+              <RangeControl icon={<AudioLines size={15} />} label="Bubble volume" value={settings.volume} min={0} max={1} step={0.05} display={`${Math.round(settings.volume * 100)}%`} disabled={!settings.audioEnabled && !includeAudio} onChange={(volume) => update({ volume })} />
               <p>Audio is generated on this device and starts only after you enable it. No audio files or services are loaded.</p>
             </div>
             <h3 className="subsection-title">DISPLAY</h3>
@@ -343,8 +344,11 @@ export default function SettingsPanel({
                 <option value={1800}>30 minutes</option>
                 <option value={3600}>1 hour</option>
               </select>
-              <p>Silent aquarium only, without controls or clock. About {seconds >= 1000 ? (seconds / 1000).toFixed(1) + " GB" : seconds + " MB"}. Keep the tab open until saved.</p>
-              <button className="fullscreen-row" type="button" disabled={regenerating} onClick={() => onExport(seconds)}>
+              <SettingRow icon={<AudioLines size={16} />} title="Include bubble sounds"
+                detail={includeAudio && !settings.volume ? "Raise Bubble volume above zero for sound" : "Uses Bubble volume even when live sound is off"}
+                checked={includeAudio} onChange={() => setIncludeAudio(!includeAudio)} />
+              <p>No controls or clock. About {seconds >= 1000 ? (seconds * (includeAudio ? 1.016 : 1) / 1000).toFixed(1) + " GB" : seconds + " MB"}. Keep the tab open until saved.</p>
+              <button className="fullscreen-row" type="button" disabled={regenerating} onClick={() => onExport(seconds, includeAudio)}>
                 Export MP4 <ChevronRight size={15} />
               </button>
             </div>
