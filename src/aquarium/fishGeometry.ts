@@ -46,7 +46,33 @@ export interface FishGeometrySet {
 /* Anatomy tables                                                       */
 /* ------------------------------------------------------------------ */
 
+function reefAnatomy(h: number, round = false, streamer = false, pointed = false): Anatomy {
+  return {
+    profile: [[0,.045,.045,.022],[.1,h*.39,h*.38,.04],[.28,h*.8,h*.81,.07],
+      [.51,h,h,.091],[.69,h*.96,h*.91,.087],[.81,h*.8,h*.72,.072],
+      [.9,h*.5,h*.43,.05],[.946,pointed?.018:h*.32,pointed?.022:h*.29,.033]],
+    nose: pointed ? .095 : .035, eye: [.823,h*.29,.043], section: 2,
+    fins: [
+      { kind: "tail", base: [[-.46,.047],[-.46,-.047]], tip: round ?
+        [[-.62,.117],[-.69,0],[-.62,-.117]] : [[-.72,.17],[-.64,0],[-.72,-.17]] },
+      { kind: "dorsal", snap: "top", base: [[.26,0],[-.34,0]],
+        tip: streamer ? [[.14,h*1.38],[-.64,h*2],[-.12,h*1.24],[-.38,h*.68]] :
+          [[.19,h*1.21],[0,h*1.32],[-.26,h*1.14],[-.38,h*.62]] },
+      { kind: "anal", snap: "bottom", base: [[.05,0],[-.33,0]],
+        tip: [[0,-h*1.1],[-.23,-h*1.15],[-.38,-h*.61]] },
+      { kind: "pectoral", paired: true, spread: .105, rays: 9, base: [[.21,.01],[.19,-.058]],
+        tip: [[.04,.022],[-.015,-.065],[.05,-.127]] },
+    ],
+  };
+}
+
 const ANATOMY: Record<SpeciesId, Anatomy> = {
+  blueTang: reefAnatomy(.217),
+  clownfish: reefAnatomy(.2, true),
+  yellowTang: reefAnatomy(.29, false, false, true),
+  moorish: reefAnatomy(.29, false, true, true),
+  butterfly: reefAnatomy(.28, false, false, true),
+  gramma: reefAnatomy(.165, true),
   neon: {
     profile: [
       [0, 0.025, 0.025, 0.016], [0.07, 0.032, 0.034, 0.02], [0.18, 0.052, 0.058, 0.032],
@@ -182,6 +208,7 @@ const ANATOMY: Record<SpeciesId, Anatomy> = {
 
 /** Fin-flutter amplitude per species (long veil fins ripple more). */
 export const FIN_FLUTTER: Record<SpeciesId, number> = {
+  blueTang: .018, clownfish: .018, yellowTang: .018, moorish: .027, butterfly: .018, gramma: .018,
   neon: 0.012, guppy: 0.03, betta: 0.06, angelfish: 0.03, goldfish: 0.05, danio: 0.012, corydoras: 0.01,
 };
 
@@ -242,9 +269,9 @@ function samplePoly(points: readonly P2[], s: number, out: number[], linear = fa
 /* Builders                                                             */
 /* ------------------------------------------------------------------ */
 
-function buildBody(a: Anatomy, length: number): THREE.BufferGeometry {
-  const rings = 46;
-  const sides = 30;
+function buildBody(a: Anatomy, length: number, distant: boolean): THREE.BufferGeometry {
+  const rings = distant ? 14 : 46;
+  const sides = distant ? 10 : 30;
   const positions: number[] = [];
   const uvs: number[] = [];
   const indices: number[] = [];
@@ -308,7 +335,7 @@ function buildBody(a: Anatomy, length: number): THREE.BufferGeometry {
 
 const STRIP_INDEX: Record<FinKind, number> = { tail: 0, dorsal: 1, adipose: 1, anal: 2, pelvic: 3, pectoral: 3, barbel: 3 };
 
-function buildFins(a: Anatomy, length: number): THREE.BufferGeometry {
+function buildFins(a: Anatomy, length: number, distant: boolean): THREE.BufferGeometry {
   const positions: number[] = [];
   const uvs: number[] = [];
   const flaps: number[] = [];
@@ -316,10 +343,10 @@ function buildFins(a: Anatomy, length: number): THREE.BufferGeometry {
   const prof = [0, 0, 0];
   const bp = [0, 0];
   const tp = [0, 0];
-  const rows = 6;
+  const rows = distant ? 2 : 6;
 
   const addFin = (spec: FinSpec, side: number): void => {
-    const rays = spec.rays ?? (spec.kind === "tail" ? 18 : 10);
+    const rays = distant ? 5 : spec.rays ?? (spec.kind === "tail" ? 18 : 10);
     const strip = FIN_STRIPS[STRIP_INDEX[spec.kind]];
     const start = positions.length / 3;
     for (let c = 0; c <= rays; c += 1) {
@@ -405,18 +432,19 @@ function buildEyes(a: Anatomy, length: number): THREE.BufferGeometry {
   return geometry;
 }
 
-const geometryCache = new Map<SpeciesId, FishGeometrySet>();
+const geometryCache = new Map<string, FishGeometrySet>();
 
-export function getFishGeometry(def: SpeciesDefinition): FishGeometrySet {
-  const cached = geometryCache.get(def.id);
+export function getFishGeometry(def: SpeciesDefinition, distant = false): FishGeometrySet {
+  const key = distant ? def.id + "-far" : def.id;
+  const cached = geometryCache.get(key);
   if (cached) return cached;
   const anatomy = ANATOMY[def.id];
   const set: FishGeometrySet = {
-    body: buildBody(anatomy, def.length),
-    fins: buildFins(anatomy, def.length),
+    body: buildBody(anatomy, def.length, distant),
+    fins: buildFins(anatomy, def.length, distant),
     eyes: buildEyes(anatomy, def.length),
   };
-  geometryCache.set(def.id, set);
+  geometryCache.set(key, set);
   return set;
 }
 

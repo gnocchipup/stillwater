@@ -25,6 +25,7 @@ export interface FishUniforms {
 // Limit hue shifts for species with identifying stripes. Ornamental strains
 // can use the whole colour wheel. Body and fins share one permanent palette.
 const HUE_RANGE: Record<SpeciesId, number> = {
+  blueTang: 8, clownfish: 8, yellowTang: 8, moorish: 8, butterfly: 8, gramma: 8,
   guppy: 180, betta: 180, angelfish: 36, goldfish: 16, danio: 30, neon: 24, corydoras: 18,
 };
 
@@ -163,7 +164,7 @@ export function createBodyMaterial(textures: FishTextureSet, u: FishUniforms, ti
       float pearl = smoothstep(0.43, 0.57, relief) * flank;
       vec3 sheen = mix(uRim, uRim.brg, smoothstep(0.12, 0.7, rimF) * 0.55);
       float glint = pow(max(0.0, dot(normal, normalize(normalize(vViewPosition) + vec3(-0.36, 0.8, 0.48)))), 32.0);
-      totalEmissiveRadiance += uRim * rimF * 0.4 + sheen * pearl * (0.38 * glint + 0.14 * rimF);
+      totalEmissiveRadiance += uRim * rimF * 0.16 + sheen * pearl * (0.38 * glint + 0.14 * rimF);
     `,
   });
   return material;
@@ -192,7 +193,7 @@ export function createFinMaterial(textures: FishTextureSet, u: FishUniforms): TH
     replaceBeginVertex: WAVE_FIN,
     fragmentBeforeOutput: /* glsl */ `
       float edge = 1.0 - abs(dot(normal, normalize(vViewPosition)));
-      outgoingLight += vec3(0.09, 0.16, 0.17) * edge * edge;
+      outgoingLight += vec3(0.04, 0.07, 0.08) * edge * edge;
       diffuseColor.a *= mix(0.88, 1.0, edge);
     `,
   });

@@ -53,12 +53,19 @@ function separate(a: Fish, b: Fish) {
 }
 
 export function separateFish(fish: readonly Fish[]) {
-  for (const f of fish) f.updateBodyAxes();
+  const ordered = fish.slice();
+  let reach = 0;
+  for (const f of fish) {
+    f.updateBodyAxes();
+    reach = Math.max(reach, 2 * f.bodyAxes[0].length());
+  }
   for (let pass = 0; pass < 3; pass++) {
+    ordered.sort((a,b) => a.position.z - b.position.z);
     let changed = false;
     for (let i = 1; i < fish.length; i++) {
-      for (let j = 0; j < i; j++) {
-        if (separate(fish[i], fish[j])) changed = true;
+      for (let j = i - 1; j >= 0; j--) {
+        if (ordered[i].position.z - ordered[j].position.z > reach) break;
+        if (separate(ordered[i], ordered[j])) changed = true;
       }
     }
     if (!changed) break;

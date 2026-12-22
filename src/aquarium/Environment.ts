@@ -1,3 +1,4 @@
+import { buildColonies } from './colonies';
 import { presets } from "./presets";
 import { setRelief } from "./terrain";
 import * as THREE from "three";
@@ -107,6 +108,8 @@ function paintBackdrop(seed = (Math.random() * 0xffffffff) >>> 0): THREE.CanvasT
 
 export class AquariumEnvironment {
   readonly group = new THREE.Group();
+  readonly haze = new THREE.Color();
+  readonly anemones: THREE.Vector3[] = [];
   readonly plantZones: THREE.Vector3[] = [];
   readonly obstacles: SwimObstacle[] = [];
 
@@ -164,14 +167,14 @@ export class AquariumEnvironment {
     const make = (uMin: number, uMax: number): THREE.ShaderMaterial =>
       new THREE.ShaderMaterial({
         uniforms: {
-          uMap: { value: this.backdropTexture }, uTint: { value: this.tint },
+          uHaze: { value: this.haze }, uMap: { value: this.backdropTexture }, uTint: { value: this.tint },
           uTime: this.fx.uTime,
           uLighting: this.fx.uLighting,
           uRange: { value: new THREE.Vector2(uMin, uMax) },
         },
         vertexShader: `varying vec2 vUv; varying vec3 vW;
           void main() { vUv = uv; vW = (modelMatrix * vec4(position, 1.0)).xyz; gl_Position = projectionMatrix * viewMatrix * vec4(vW, 1.0); }`,
-        fragmentShader: `uniform vec3 uTint; uniform sampler2D uMap; uniform float uTime; uniform float uLighting; uniform vec2 uRange;
+        fragmentShader: `uniform vec3 uHaze; uniform vec3 uTint; uniform sampler2D uMap; uniform float uTime; uniform float uLighting; uniform vec2 uRange;
           varying vec2 vUv; varying vec3 vW;
           void main() {
             vec2 uv = vec2(mix(uRange.x, uRange.y, vUv.x), vUv.y);
@@ -185,19 +188,20 @@ export class AquariumEnvironment {
             tex += vec3(0.2, 0.42, 0.42) * line * 0.45;
             tex *= mix(0.5, 1.0, smoothstep(-4.9, -1.8, y));
             tex *= 0.5 + 0.5 * uLighting;
+            tex = mix(tex, uHaze, smoothstep(1.,14.,-vW.z));
             gl_FragColor = vec4(tex, 1.0);
             ${FULL_TONE}
           }`,
         depthWrite: true,
       });
     const back = new THREE.Mesh(new THREE.PlaneGeometry(18.2, 10.3), make(0, 1));
-    back.position.set(0, 0.12, -4.08);
-    const left = new THREE.Mesh(new THREE.PlaneGeometry(8.2, 10.3), make(0.24, 0));
+    back.position.set(0, 0.12, -32.08);
+    const left = new THREE.Mesh(new THREE.PlaneGeometry(36.2, 10.3), make(0.24, 0));
     left.rotation.y = Math.PI / 2;
-    left.position.set(-9.06, 0.12, 0);
-    const right = new THREE.Mesh(new THREE.PlaneGeometry(8.2, 10.3), make(1, 0.76));
+    left.position.set(-9.06, 0.12, -14);
+    const right = new THREE.Mesh(new THREE.PlaneGeometry(36.2, 10.3), make(1, 0.76));
     right.rotation.y = -Math.PI / 2;
-    right.position.set(9.06, 0.12, 0);
+    right.position.set(9.06, 0.12, -14);
     this.group.add(back, left, right);
   }
 
@@ -206,8 +210,9 @@ export class AquariumEnvironment {
   /* ---------------------------------------------------------------- */
 
   private createSubstrate(occluders: THREE.Vector4[], target: THREE.Group): (plants: THREE.InstancedMesh[]) => void {
-    const geometry = new THREE.PlaneGeometry(18.1, 8.1, 160, 72);
+    const geometry = new THREE.PlaneGeometry(18.1, 36.1, 160, 220);
     geometry.rotateX(-Math.PI / 2);
+    geometry.translate(0, 0, -14);
     const position = geometry.getAttribute("position") as THREE.BufferAttribute;
     for (let i = 0; i < position.count; i += 1) {
       position.setY(i, substrateHeight(position.getX(i), position.getZ(i)));
@@ -218,11 +223,11 @@ export class AquariumEnvironment {
     // replaces the fixed 16-object loop and includes even the smaller stones.
     const canvas = document.createElement("canvas");
     canvas.width = 768;
-    canvas.height = 344;
+    canvas.height = 1536;
     const ctx = canvas.getContext("2d")!;
     const contact = new THREE.CanvasTexture(canvas);
     const { width, height } = geometry.parameters;
-    ctx.setTransform(canvas.width / width, 0, 0, canvas.height / height, canvas.width / 2, canvas.height / 2);
+    ctx.setTransform(canvas.width / width, 0, 0, canvas.height / height, canvas.width / 2, canvas.height * (height / 2 + 14) / height);
     const shade = (x: number, z: number, radius: number, opacity: number) => {
       const extent = radius * 1.55;
       const gradient = ctx.createRadialGradient(x, z, 0, x, z, extent);
@@ -279,7 +284,7 @@ export class AquariumEnvironment {
     return (plants) => {
       ctx.globalAlpha = 1;
       ctx.fillStyle = "white";
-      ctx.fillRect(-width / 2, -height / 2, width, height);
+      ctx.fillRect(-width / 2, -height / 2 - 14, width, height);
       for (const o of occluders) shade(o.x, o.y, o.z, o.w);
       for (const mesh of plants) {
         for (let i = 0; i < mesh.count; i++) {
@@ -308,6 +313,8 @@ export class AquariumEnvironment {
       const hardscape = buildHardscape(next, this.fx, layout, fishPositions);
       const updateContact = this.createSubstrate(hardscape.occluders, next);
       const plants = buildPlants(next, this.fx, hardscape.anchors, layout);
+      const hosts = buildColonies(next, this.fx, layout.seed, settings.preset === "reef", hardscape.obstacles);
+      this.anemones.splice(0, this.anemones.length, ...hosts);
       const backdrop = refreshBackdrop ? paintBackdrop(layout.seed ^ 0x82a75) : null;
       const previous = this.habitat;
       this.habitat = next;
@@ -339,12 +346,12 @@ export class AquariumEnvironment {
   /* ---------------------------------------------------------------- */
 
   private createGlass(): void {
-    const box = new THREE.BoxGeometry(18.15, 10.15, 8.15);
+    const box = new THREE.BoxGeometry(18.15, 10.15, 36.15);
     const edges = new THREE.LineSegments(
       new THREE.EdgesGeometry(box),
       new THREE.LineBasicMaterial({ color: "#a8dcd8", transparent: true, opacity: 0.5 }),
     );
-    edges.position.y = 0.12;
+    edges.position.set(0,.12,-14);
     this.group.add(edges);
     box.dispose();
 
@@ -365,15 +372,15 @@ export class AquariumEnvironment {
 
     const sheen = new THREE.ShaderMaterial({
       uniforms: { uTime: this.fx.uTime },
-      vertexShader: "varying vec2 vUv; void main() { vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }",
-      fragmentShader: `varying vec2 vUv; uniform float uTime;
+      vertexShader: "varying vec2 vUv; varying float vDepth; void main() { vDepth = -(modelMatrix*vec4(position,1.)).z; vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }",
+      fragmentShader: `varying vec2 vUv; varying float vDepth; uniform float uTime;
         void main() {
           float diagonal = vUv.x * 1.1 + vUv.y * 0.5;
           float streak = pow(max(0.0, sin(diagonal * 7.0 + 0.6)), 22.0);
           float broad = pow(max(0.0, sin(diagonal * 2.3 + 1.7 + sin(uTime * 0.05) * 0.2)), 6.0);
           float edge = pow(abs(vUv.x - 0.5) * 2.0, 6.0) * 0.05;
           float alpha = streak * 0.03 + broad * 0.012 + edge;
-          gl_FragColor = vec4(vec3(0.68, 0.92, 0.95), alpha);
+          gl_FragColor = vec4(vec3(0.68, 0.92, 0.95), alpha*(1.-smoothstep(1.,14.,vDepth)));
         }`,
       transparent: true,
       depthWrite: false,
@@ -381,13 +388,13 @@ export class AquariumEnvironment {
       side: THREE.DoubleSide,
     });
     for (const side of [-1, 1]) {
-      const panel = new THREE.Mesh(new THREE.PlaneGeometry(8.05, 10.05), glassMaterial);
+      const panel = new THREE.Mesh(new THREE.PlaneGeometry(36.05, 10.05), glassMaterial);
       panel.rotation.y = Math.PI / 2;
-      panel.position.set(side * 9.04, 0.12, 0);
+      panel.position.set(side * 9.04, 0.12, -14);
       panel.renderOrder = 11;
-      const reflection = new THREE.Mesh(new THREE.PlaneGeometry(8.0, 10.0), sheen);
+      const reflection = new THREE.Mesh(new THREE.PlaneGeometry(36.0, 10.0), sheen);
       reflection.rotation.y = Math.PI / 2;
-      reflection.position.set(side * 9.03, 0.12, 0);
+      reflection.position.set(side * 9.03, 0.12, -14);
       reflection.renderOrder = 13;
       this.group.add(panel, reflection);
     }
@@ -400,7 +407,7 @@ export class AquariumEnvironment {
     const seam = new THREE.MeshStandardMaterial({ color: "#0c1517", roughness: 0.45, metalness: 0.1 });
     const vertical = new THREE.BoxGeometry(0.16, 10.2, 0.16);
     for (const x of [-9.07, 9.07]) {
-      for (const z of [-4.07, 4.07]) {
+      for (const z of [-32.07, 4.07]) {
         const bar = new THREE.Mesh(vertical, seam);
         bar.position.set(x, 0.12, z);
         this.group.add(bar);
@@ -408,16 +415,16 @@ export class AquariumEnvironment {
     }
     const rimMaterial = new THREE.MeshStandardMaterial({ color: "#1a2c2f", roughness: 0.3, metalness: 0.75, envMapIntensity: 1.4 });
     const long = new THREE.BoxGeometry(18.45, 0.14, 0.2);
-    const deep = new THREE.BoxGeometry(0.2, 0.14, 8.3);
+    const deep = new THREE.BoxGeometry(0.2, 0.14, 36.3);
     for (const y of [-5.0, 5.2]) {
-      for (const z of [-4.1, 4.1]) {
+      for (const z of [-32.1, 4.1]) {
         const rail = new THREE.Mesh(long, rimMaterial);
         rail.position.set(0, y, z);
         this.group.add(rail);
       }
       for (const x of [-9.1, 9.1]) {
         const rail = new THREE.Mesh(deep, rimMaterial);
-        rail.position.set(x, y, 0);
+        rail.position.set(x, y, -14);
         this.group.add(rail);
       }
     }
@@ -429,7 +436,7 @@ export class AquariumEnvironment {
 
   private createWaterSurface(): void {
     const material = new THREE.ShaderMaterial({
-      uniforms: { uTime: this.fx.uTime, uLighting: this.fx.uLighting, uTint: { value: this.tint }, uRipples: { value: this.ripples } },
+      uniforms: { uHaze: { value: this.haze }, uTime: this.fx.uTime, uLighting: this.fx.uLighting, uTint: { value: this.tint }, uRipples: { value: this.ripples } },
       vertexShader: `uniform float uTime; varying vec3 vW; varying float vR;
         void main() {
           vec3 p = position;
@@ -440,6 +447,7 @@ export class AquariumEnvironment {
         }`,
       fragmentShader: `uniform float uTime; uniform float uLighting; varying vec3 vW; varying float vR;
         uniform vec3 uTint;
+        uniform vec3 uHaze;
         uniform vec4 uRipples[${this.ripples.length}];
         void main() {
           vec3 V = normalize(cameraPosition - vW);
@@ -461,16 +469,16 @@ export class AquariumEnvironment {
           col += vec3(0.10, 0.19, 0.21) * max(rings, 0.0);
           float alpha = (0.35 + 0.5 * smoothstep(0.5, 0.9, grazing)) * (0.7 + 0.3 * uLighting);
           col = mix(col, vec3(dot(col, vec3(.25,.6,.15))) * uTint, smoothstep(.4, .8, 1. - uTint.b));
-          gl_FragColor = vec4(col * (0.6 + 0.4 * uLighting), alpha);
+          gl_FragColor = mix(vec4(col * (0.6 + 0.4 * uLighting), alpha), vec4(uHaze, 1.), smoothstep(1.,14.,-vW.z));
           ${FULL_TONE}
         }`,
       transparent: true,
       side: THREE.DoubleSide,
       depthWrite: false,
     });
-    const surface = new THREE.Mesh(new THREE.PlaneGeometry(18, 8, 36, 16), material);
+    const surface = new THREE.Mesh(new THREE.PlaneGeometry(18, 36, 36, 48), material);
     surface.rotation.x = -Math.PI / 2;
-    surface.position.y = TANK.surfaceY;
+    surface.position.set(0,TANK.surfaceY,-14);
     surface.renderOrder = 4;
     this.group.add(surface);
   }
@@ -523,7 +531,7 @@ export class AquariumEnvironment {
     for (let i = 0; i < this.maxParticles; i += 1) {
       positions[i * 3] = random(TANK.minX, TANK.maxX);
       positions[i * 3 + 1] = random(-3.8, TANK.maxY + 0.5);
-      positions[i * 3 + 2] = random(TANK.minZ, TANK.maxZ);
+      positions[i * 3 + 2] = random(-5, TANK.maxZ);
       phases[i] = random(0, Math.PI * 2);
       sizes[i] = random(0.7, 2.1);
     }

@@ -1,10 +1,10 @@
 # Stillwater
 
-A calm, fully procedural 3-D freshwater aquarium that runs in the browser. Every rock, root, leaf, fish, bubble and sound in the tank is generated at runtime — there are no mesh files, textures, photographs or audio samples in the project, and nothing is fetched over the network after the page loads.
+A calm, fully procedural 3-D freshwater and reef aquarium that runs in the browser. Every rock, root, leaf, fish, bubble and sound in the tank is generated at runtime — there are no mesh files, textures, photographs or audio samples in the project, and nothing is fetched over the network after the page loads.
 
 Open it, leave it fullscreen, and it behaves like a living screensaver.
 
-- Seven species of fish, each with its own anatomy, swim cycle and behaviour weights
+- Thirteen species of fish, each with its own anatomy, swim cycle and behaviour weights
 - A hand-composed but randomly regenerated aquascape: substrate, driftwood, stone and six plant groups
 - Per-species vegetation density sliders, live depth of field, and an adaptive render quality that protects the frame rate
 - Optional locally synthesised bubble audio and a large, slowly fading floating clock
@@ -50,17 +50,28 @@ Allow extra space beyond the estimated 3.7 GB per hour with sound at 8 Mbps. Kee
 
 ### Fish
 
-Each species has an on/off toggle and a stepper for how many are in the tank. Fish arrive and leave live — no reload — and the tank is capped at 44 fish in total.
+Each species has an on/off toggle and a stepper for how many are in the tank. Fish arrive and leave live — no reload — and the tank is capped at 180 fish in total. The 36-unit-deep tank tracks distant residents even when hidden by haze. High and balanced quality use up to 4× MSAA.
 
 | Species | Scientific name | Default | Max |
 | --- | --- | --- | --- |
-| Neon Tetra | *Paracheirodon innesi* | 5 | 12 |
-| Guppy | *Poecilia reticulata* | 3 | 10 |
-| Betta | *Betta splendens* | 1 | 2 |
-| Angelfish | *Pterophyllum scalare* | 2 | 5 |
-| Goldfish | *Carassius auratus* | 1 | 4 |
-| Zebra Danio | *Danio rerio* | 4 | 12 |
-| Corydoras Catfish | *Corydoras paleatus* | 2 | 8 |
+| Neon Tetra | *Paracheirodon innesi* | 5 | 80 |
+| Guppy | *Poecilia reticulata* | 3 | 56 |
+| Betta | *Betta splendens* | 1 | 6 |
+| Angelfish | *Pterophyllum scalare* | 2 | 24 |
+| Goldfish | *Carassius auratus* | 1 | 16 |
+| Zebra Danio | *Danio rerio* | 4 | 80 |
+| Corydoras Catfish | *Corydoras paleatus* | 2 | 48 |
+
+The Tropical reef preset has its own saved stock. Switching back restores freshwater counts. Either stock list can include any species.
+
+| Reef species | Scientific name | Default | Max |
+| --- | --- | --- | --- |
+| Royal Blue Tang | *Paracanthurus hepatus* | 5 | 26 |
+| Ocellaris Clownfish | *Amphiprion ocellaris* | 6 | 22 |
+| Yellow Tang | *Zebrasoma flavescens* | 3 | 20 |
+| Moorish Idol | *Zanclus cornutus* | 2 | 14 |
+| Copperband Butterflyfish | *Chelmon rostratus* | 3 | 18 |
+| Royal Gramma | *Gramma loreto* | 5 | 32 |
 
 ### Living aquarium
 
@@ -72,7 +83,7 @@ Under **Ambience**, enable cursor curiosity or a slow cinematic camera. Both are
 
 ### Habitat
 
-- **Aquascape** switches between Stillwater, Amazonian blackwater, lush planted and minimalist riverbed. Switching loads that preset's planting densities.
+- **Aquascape** switches between Stillwater, Amazonian blackwater, lush planted, minimalist riverbed and Tropical reef. Switching loads that preset's planting densities.
 - **Follow local time** blends dawn from 5 to 8 am and dusk from 5 to 8 pm. Lighting remains adjustable throughout the cycle.
 
 - **Regenerate environment** grows a completely new planting plan (new hardscape, new plant placement, new backdrop). Your fish stay where they are.

@@ -42,6 +42,7 @@ export class FishShadows {
   update(fish: readonly Fish[]): void {
     let n = 0;
     for (const f of fish) {
+      if (f.position.z < -9) continue;
       if (n >= this.capacity) break;
       const ground = substrateHeight(f.position.x, f.position.z);
       const height = Math.max(0, f.position.y - ground);

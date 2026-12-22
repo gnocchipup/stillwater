@@ -112,6 +112,11 @@ export class DepthOfField {
     this.renderer.getDrawingBufferSize(this.bufferSize);
     const width = Math.max(1, Math.round(this.bufferSize.x * this.resolutionScale));
     const height = Math.max(1, Math.round(this.bufferSize.y * this.resolutionScale));
+    const samples = quality === "eco" ? 0 : Math.min(4, this.renderer.capabilities.maxSamples);
+    if (this.target.samples !== samples) {
+      this.target.dispose();
+      this.target.samples = samples;
+    }
     this.target.setSize(width, height);
     this.material.uniforms.uTexel.value.set(1 / width, 1 / height);
     this.material.uniforms.uPixelScale.value = this.renderer.getPixelRatio() * this.resolutionScale;

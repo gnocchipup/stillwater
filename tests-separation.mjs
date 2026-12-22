@@ -48,6 +48,38 @@ try {
     assert.ok(pair.every(f => f.position.equals(f.root.position)));
   }
   console.log("Fish separation passed");
+
+  const { mulberry32 } = await load("noise");
+  const { SPECIES, MAX_TOTAL_FISH } = await load("species");
+  const { getFishGeometry } = await load("fishGeometry");
+  for (const species of SPECIES) {
+    for (const far of [false,true]) {
+      const model = getFishGeometry(species, far);
+      for (const geo of Object.values(model)) assert.ok(Number.isFinite(geo.boundingSphere.radius));
+    }
+  }
+  const original = Math.random;
+  Math.random = mulberry32(744);
+  try {
+    const fish = Array.from({length:MAX_TOTAL_FISH}, (_,i) =>
+      new Fish(i<80 ? "neon" : i<160 ? "danio" : "blueTang",0,i,i,i>=25));
+    const ctx = {dt:.05, realDt:.05, elapsed:0, night:0, fish, plantZones:[], obstacles:[], reducedMotion:false};
+    const hidden = new Set(fish.filter(f=>!f.root.visible));
+    const returned = new Set();
+    for (let step=0;step<5200;step++) {
+      ctx.elapsed += ctx.dt;
+      for (const f of fish) {
+        f.update(ctx);
+        if (hidden.has(f) && f.root.visible && f.position.z > -5) returned.add(f.id);
+      }
+      separateFish(fish);
+    }
+    assert.ok(hidden.size > 50 && returned.size > 0 && returned.size < hidden.size / 2);
+    assert.ok(fish.every(f=>Number.isFinite(f.position.length()) && f.position.z >= TANK.minZ && f.position.z <= TANK.maxZ));
+    console.log(fish.length, "residents,", hidden.size, "initially hidden,", returned.size, "visited the foreground");
+  } finally {
+    Math.random = original;
+  }
 } finally {
   await server.close();
 }

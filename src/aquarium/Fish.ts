@@ -22,6 +22,7 @@ export interface FishUpdateContext {
   fish: Fish[];
   plantZones: THREE.Vector3[];
   obstacles: SwimObstacle[];
+  anemones?: THREE.Vector3[];
   reducedMotion: boolean;
 }
 
@@ -34,6 +35,7 @@ const FISH_SCALE = 1.3;
 
 /** Tail-beat tempo per species (larger, calmer fish beat more slowly). */
 const BEAT: Record<SpeciesId, number> = {
+  blueTang: .92, clownfish: .92, yellowTang: .92, moorish: .92, butterfly: .92, gramma: .92,
   neon: 1, guppy: 1, betta: 0.72, angelfish: 0.6, goldfish: 0.7, danio: 1.2, corydoras: 0.85,
 };
 
@@ -101,7 +103,14 @@ export class Fish {
   private removalAge = 0;
   private reducedMotion = false;
 
-  constructor(species: SpeciesId, readonly variant: number, paintSeed: number) {
+  private readonly setDetail: (distant: boolean) => void;
+  private readonly home = new THREE.Vector3();
+  private excursion = random(35, 840);
+  private travelling = false;
+  private pending = 0;
+  private realPending = 0;
+
+  constructor(species: SpeciesId, readonly variant: number, paintSeed: number, readonly slot = 0, deep = false) {
     const paint = mulberry32(paintSeed);
     this.species = species;
     this.definition = SPECIES_BY_ID[species];
@@ -127,16 +136,25 @@ export class Fish {
     const fins = new THREE.Mesh(geometry.fins, this.finMaterial);
     fins.renderOrder = 3;
     this.rig.add(body, eyes, fins);
+    this.setDetail = distant => {
+      if (eyes.visible === !distant) return;
+      const model = getFishGeometry(this.definition, distant);
+      body.geometry = model.body;
+      fins.geometry = model.fins;
+      eyes.visible = !distant;
+    };
 
     this.position.set(
       random(TANK.minX + 1, TANK.maxX - 1),
       random(this.definition.preferredDepth[0], this.definition.preferredDepth[1]),
-      random(TANK.minZ + 0.5, TANK.maxZ - 0.5),
+      deep ? random(TANK.minZ + 1, -16.5) : random(-3, 2.75),
     );
     if (species === "corydoras") {
       this.position.y = substrateHeight(this.position.x, this.position.z) + this.floorClearance;
     }
     this.position.y = Math.max(this.position.y, substrateHeight(this.position.x, this.position.z) + this.floorClearance);
+    this.home.copy(this.position);
+    this.root.visible = !deep || this.position.z > -15.5;
     this.root.position.copy(this.position);
     this.direction.set(random(-1, 1), random(-0.25, 0.25), random(-1, 1)).normalize();
     this.desiredDirection.copy(this.direction);
@@ -177,7 +195,7 @@ export class Fish {
     this.destination.set(
       minX + this.seededRandom() * (maxX - minX),
       depths[0] + this.seededRandom() * (depths[1] - depths[0]),
-      TANK.minZ + 0.45 + this.seededRandom() * (TANK.maxZ - TANK.minZ - 0.9),
+      clamp(this.home.z + this.seededRandom() * 9 - 4.5, TANK.minZ + .45, TANK.maxZ - .45),
     );
     this.destination.y = Math.max(
       this.destination.y,
@@ -285,6 +303,9 @@ export class Fish {
         this.randomDestination();
         break;
     }
+    if (this.species === "betta" && this.targetSpeed > .1) {
+      this.destination.lerp(this.home, .78);
+    }
     if (initial && this.behaviour !== "approach") this.stateTimer *= random(0.45, 1);
   }
 
@@ -317,7 +338,28 @@ export class Fish {
       .distanceToSquared(point) < (.19 + this.definition.length * this.size * .09) ** 2;
   }
 
-  private steer(context: FishUpdateContext): void {
+  private steer(context: FishUpdateContext, dt: number): void {
+    const hosts = context.anemones;
+    if (this.species === "clownfish" && hosts?.length && this.targetSpeed > .08) {
+      const host = hosts[Math.floor(this.slot / 2) % hosts.length];
+      if (this.destination.distanceToSquared(host) > 3) {
+        this.destination.sub(host).setLength(1.25).add(host);
+        this.destination.y = Math.max(host.y, this.destination.y);
+      }
+    } else if (this.species !== "betta") {
+      this.excursion -= dt;
+      if (this.excursion <= 0) {
+        this.travelling = !this.travelling;
+        this.excursion = this.travelling ? random(72, 125) : random(590, 1050);
+      }
+      const rear = this.travelling !== (this.home.z < -8);
+      const goal = rear ? (this.home.z < -8 ? this.home.z : -21) : 0;
+      if (Math.abs(goal - this.position.z) > 5 || (rear && this.destination.z > -8)) {
+        this.destination.x = this.position.x + 1.6 * Math.sin(this.id + context.elapsed * .12);
+        this.destination.z = goal + 2 * Math.sin(this.id + context.elapsed * .08);
+        this.targetSpeed = this.definition.cruiseSpeed;
+      }
+    }
     this.toDestination.copy(this.food ?? this.destination).sub(this.position);
     const distance = this.toDestination.length();
     if (distance > 0.0001) this.desiredDirection.copy(this.toDestination).multiplyScalar(1 / distance);
@@ -346,8 +388,8 @@ export class Fish {
 
     // Share the separation pass. Local neighbours influence cruising, but fish
     // can break away to dart, investigate plants or approach the glass.
-    const schooling = !this.food && (this.species === "neon" || this.species === "danio") &&
-      (this.behaviour === "explore" || this.behaviour === "depth" || this.behaviour === "turn");
+    const schooling = !this.food && (this.species === "neon" || this.species === "danio" || this.species === "corydoras" || this.species === "angelfish") &&
+      (this.behaviour === "explore" || this.behaviour === "depth" || this.behaviour === "turn" || this.behaviour === "graze");
     this.schoolCentre.set(0, 0, 0);
     this.schoolHeading.set(0, 0, 0);
     let weight = 0;
@@ -356,7 +398,7 @@ export class Fish {
       if (other === this || other.removing) continue;
       this.scratch.copy(this.position).sub(other.position);
       const distanceSq = this.scratch.lengthSq();
-      if (schooling && other.species === this.species && distanceSq < 20.25) {
+      if (schooling && (this.species !== "angelfish" || (this.slot >> 1) === (other.slot >> 1)) && other.species === this.species && distanceSq < 20.25) {
         const influence = 1 - distanceSq / 20.25;
         this.schoolCentre.addScaledVector(this.scratch, -influence);
         this.schoolHeading.addScaledVector(other.direction, influence);
@@ -379,7 +421,7 @@ export class Fish {
           }
         }
       }
-      const range = personalSpace + (this.definition.length + other.definition.length) * 0.18;
+      const range = (this.species === "betta" && other.species === "betta" ? 3 : personalSpace) + (this.definition.length + other.definition.length) * 0.18;
       if (distanceSq < range * range && distanceSq > 0.00001) {
         const distanceToOther = Math.sqrt(distanceSq);
         this.avoidance.addScaledVector(this.scratch, (1 - distanceToOther / range) * 1.7 / distanceToOther);
@@ -421,7 +463,14 @@ export class Fish {
   }
 
   update(context: FishUpdateContext): void {
-    const dt = Math.min(context.dt, 0.05);
+    this.pending += Math.min(context.dt, .08);
+    this.realPending += Math.min(context.realDt, .1);
+    const z = this.position.z;
+    const interval = z < -16 ? .5 : z < -10 ? .1 : z < -5 ? .05 : 0;
+    if (!this.removing && this.pending < interval) return;
+    const dt = this.pending;
+    const realDt = this.realPending;
+    this.pending = this.realPending = 0;
     this.age += dt;
     this.feedDelay -= dt;
     this.reducedMotion = context.reducedMotion;
@@ -433,12 +482,12 @@ export class Fish {
     } else {
       const appear = 1 - Math.exp(-this.age * 3.2);
       this.root.scale.setScalar(this.size * appear);
-      this.triggerElapsed += Math.min(context.realDt, 0.08);
+      this.triggerElapsed += realDt;
       this.stateTimer -= dt;
       this.visitCooldown -= dt;
       if (this.triggerElapsed >= this.nextTriggerInterval && this.behaviour !== "inspect" && this.behaviour !== "approach") this.majorTrigger(context.plantZones);
       if (this.stateTimer <= 0) this.chooseBehaviour(false, context.plantZones);
-      this.steer(context);
+      this.steer(context, dt);
     }
 
     // Limit angular velocity even on a complete reversal. Keep the body
@@ -478,6 +527,12 @@ export class Fish {
     this.velocity.copy(this.direction).multiplyScalar(this.speed);
     if (!this.removing) this.position.addScaledVector(this.velocity, dt);
     this.constrainPosition();
+    this.root.visible = this.position.z > -15.5;
+    if (!this.root.visible) {
+      this.lastYaw = Math.atan2(-this.direction.z, this.direction.x);
+      return;
+    }
+    this.setDetail(this.position.z < -6);
     this.updateOrientation(dt);
 
     const yaw = Math.atan2(-this.direction.z, this.direction.x);

@@ -1,4 +1,5 @@
 export type SpeciesId =
+  | "blueTang" | "clownfish" | "yellowTang" | "moorish" | "butterfly" | "gramma"
   | "neon"
   | "guppy"
   | "betta"
@@ -70,6 +71,7 @@ export interface AquariumSettings {
   habitatSeed: number;
   fishSeed: number;
   clearances: number[][];
+  alternateStock?: Record<SpeciesId, number>;
   stock: Record<SpeciesId, number>;
   cinematic: boolean;
   curiosity: boolean;
@@ -105,13 +107,13 @@ export const TANK = {
   maxX: 8.35,
   minY: -4.25,
   maxY: 3.95,
-  minZ: -3.25,
+  minZ: -31.25,
   maxZ: 3.25,
   floorY: -4.35,
   surfaceY: 4.65,
   width: 18,
   height: 10,
-  depth: 8,
+  depth: 36,
 } as const;
 
 export const DEFAULT_SETTINGS: AquariumSettings = {
@@ -120,6 +122,7 @@ export const DEFAULT_SETTINGS: AquariumSettings = {
   fishSeed: 0,
   clearances: [],
   stock: {
+    blueTang: 0, clownfish: 0, yellowTang: 0, moorish: 0, butterfly: 0, gramma: 0,
     neon: 5,
     guppy: 3,
     betta: 1,

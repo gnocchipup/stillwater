@@ -11,6 +11,8 @@ export const presets = {
     fog: 0x633d1d, sun: 0xffc478, tint: [.86, .53, .21] },
   planted: { name: "Lush planted aquarium", planting: planting(.85, .95, .8, .95, .75, .8), relief: 1.23, rock: .86, wood: .83,
     fog: 0x215747, sun: 0xfffbc8, tint: [1.4, 1.12, .64] },
+  reef: { name: "Tropical reef", planting: planting(0, 0, 0, 0, 0, 0), relief: .84, rock: 1.18, wood: .04,
+    fog: 0x086681, sun: 0xd2faff, tint: [.5, 1.2, 1.65] },
   river: { name: "Minimalist riverbed", planting: planting(.1, .05, .05, 0, .1, .1), relief: .34, rock: 1.08, wood: .24,
     fog: 0x345b69, sun: 0xd4eeff, tint: [1.15, 1.08, 1.2] },
 };

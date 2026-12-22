@@ -316,6 +316,7 @@ export function buildHardscape(group: THREE.Group, fx: SharedFx, layout: Habitat
   }
 
   // Driftwood ------------------------------------------------------------
+  if (layout.preset !== "reef") {
   const wood = woodTextures();
   const woodMaterial = new THREE.MeshStandardMaterial({
     map: wood.map, bumpMap: wood.bump, bumpScale: 2.2, roughness: 0.93, metalness: 0,
@@ -365,6 +366,8 @@ export function buildHardscape(group: THREE.Group, fx: SharedFx, layout: Habitat
   const fallen = pt(-4.2, 0.1, 0);
   occluders.push(new THREE.Vector4(root.x, root.z, 1.1, 0.55));
   occluders.push(new THREE.Vector4(fallen.x, fallen.z, 1.6, 0.4));
+
+  }
 
   // Pebbles --------------------------------------------------------------
   const pebbleCount = 520;

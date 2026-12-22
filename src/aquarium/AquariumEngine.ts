@@ -99,7 +99,7 @@ export class AquariumEngine {
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
     this.renderer.toneMappingExposure = 0.95;
     this.renderer.setClearColor(0x03191d, 1);
-    this.renderer.domElement.setAttribute("aria-label", "A living procedural freshwater aquarium");
+    this.renderer.domElement.setAttribute("aria-label", "A living procedural aquarium");
     this.renderer.domElement.setAttribute("role", "img");
     this.renderer.domElement.className = "aquarium-canvas";
     this.container.appendChild(this.renderer.domElement);
@@ -134,6 +134,7 @@ export class AquariumEngine {
       realDt: 0,
       elapsed: 0,
       fish: this.fish,
+      anemones: this.environment.anemones,
       plantZones: this.environment.plantZones,
       obstacles: this.environment.obstacles,
       reducedMotion,
@@ -251,7 +252,9 @@ export class AquariumEngine {
     const choices = counts.map((_, i) => i).filter((i) => counts[i] === least);
     const slot = counts.reduce((a, b) => a + b, 0);
     const seed = this.settings.fishSeed ^ Math.imul(1 + SPECIES.findIndex(s => s.id === species), 0x9e3779b1) ^ slot;
-    const fish = new Fish(species, choices[Math.floor(mulberry32(seed)() * choices.length)], seed);
+    const residentCount = this.fish.filter(f => !f.removing).length;
+    const deep = residentCount >= 25 && slot >= 2 && slot % 10 !== 0;
+    const fish = new Fish(species, choices[Math.floor(mulberry32(seed)() * choices.length)], seed, slot, deep);
     this.fish.push(fish);
     this.fishGroup.add(fish.root);
   }
@@ -330,6 +333,7 @@ export class AquariumEngine {
     const profile = presets[this.settings.preset];
     this.keyLight.color.set(profile.sun).lerp(this.amber, this.warmth).lerp(this.moon, night);
     this.scene.fog!.color.set(profile.fog).lerp(this.deep, night);
+    this.environment.haze.copy(this.scene.fog!.color);
     this.hemisphere.intensity = .85 * light;
     this.keyLight.intensity = light * (2.25 + Math.sin(this.elapsed * .17) * .08);
     this.fillLight.intensity = 22 * light;
@@ -450,15 +454,26 @@ export class AquariumEngine {
     context.realDt = rawDt;
     context.elapsed = this.elapsed;
     if (!this.lineup) this.feeding.update(Math.min(dt, .05), this.fish);
+    // Adjacent five-unit bands cover the longest steering range (4.5).
+    const bands: Fish[][] = Array.from({ length: 9 }, () => []);
+    const band = (f: Fish) => Math.floor((4 - f.position.z) / 5);
+    if (!this.lineup) for (const f of this.fish) {
+      const k = band(f);
+      for (let j = Math.max(0,k-1); j <= k+1; j++) bands[j].push(f);
+    }
     for (let i = this.fish.length - 1; i >= 0; i -= 1) {
       const fish = this.fish[i];
-      if (!this.lineup) fish.update(context);
+      if (!this.lineup) {
+        context.fish = bands[band(fish)];
+        fish.update(context);
+      }
       if (fish.readyToDispose) {
         fish.dispose();
         this.fish.splice(i, 1);
       }
     }
 
+    context.fish = this.fish;
     if (!this.lineup) separateFish(this.fish);
     this.environment.update(this.elapsed, dt, this.settings, this.reducedMotion, light);
     if (!this.exporting) this.audio.update(rawDt);

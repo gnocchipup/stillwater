@@ -41,7 +41,10 @@ interface SettingsPanelProps {
   regenerating: boolean;
 }
 
+const reefStock = { ...DEFAULT_SETTINGS.stock, neon: 0, guppy: 0, betta: 0, goldfish: 0, angelfish: 0, danio: 0, corydoras: 0, blueTang: 5, clownfish: 6, yellowTang: 3, moorish: 2, butterfly: 3, gramma: 5 };
+
 const speciesColors: Record<SpeciesId, string> = {
+  blueTang: "#2453fa", clownfish: "#ff6915", yellowTang: "#ffdc22", moorish: "#fff6cf", butterfly: "#e49332", gramma: "#9f43db",
   neon: "linear-gradient(135deg, #5be4eb 0 42%, #ec5570 44% 68%, #61777b 70%)",
   guppy: "linear-gradient(135deg, #e8bd4c, #4ea9a0 52%, #df7545)",
   betta: "linear-gradient(135deg, #343d83, #9a326b 55%, #35a0a4)",
@@ -153,7 +156,7 @@ export default function SettingsPanel({
   const count = totalFish(settings);
   const update = (patch: Partial<AquariumSettings>) => onChange({ ...settings, ...patch });
   const updateStock = (id: SpeciesId, value: number) => {
-    onChange({ ...settings, stock: { ...settings.stock, [id]: Math.max(0, value) } });
+    onChange({ ...settings, stock: { ...settings.stock, [id]: Math.max(0, Math.min(value, MAX_TOTAL_FISH - count + settings.stock[id])) } });
   };
   const updateVegetation = (kind: VegetationKind, value: number) => {
     onChange({ ...settings, vegetation: { ...settings.vegetation, [kind]: value } });
@@ -221,7 +224,7 @@ export default function SettingsPanel({
             <button
               type="button"
               className="text-button restore-button"
-              onClick={() => update({ stock: { ...DEFAULT_SETTINGS.stock } })}
+              onClick={() => update({ stock: { ...(settings.preset === "reef" ? reefStock : DEFAULT_SETTINGS.stock) } })}
               tabIndex={open ? 0 : -1}
             >
               <RotateCcw size={13} /> Restore balanced selection <ChevronRight size={13} />
@@ -236,7 +239,9 @@ export default function SettingsPanel({
               Aquascape
               <select value={settings.preset} disabled={regenerating} onChange={event => {
                 const preset = event.target.value as Preset;
-                update({ preset, vegetation: { ...presets[preset].planting } });
+                const switchWater = (preset === "reef") !== (settings.preset === "reef");
+                const stock = settings.alternateStock ?? (preset === "reef" ? reefStock : DEFAULT_SETTINGS.stock);
+                update({ ...(switchWater ? { stock: { ...stock }, alternateStock: settings.stock } : {}), preset, vegetation: { ...presets[preset].planting } });
               }}>
                 {Object.entries(presets).map(([id, profile]) => <option key={id} value={id}>{profile.name}</option>)}
               </select>

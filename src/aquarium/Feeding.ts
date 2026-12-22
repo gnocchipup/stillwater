@@ -5,6 +5,7 @@ import { TANK, type SpeciesId } from "./types";
 
 // Lowest feeding height, detection radius and fraction of burst speed.
 const habits: Record<SpeciesId, [number, number, number]> = {
+  blueTang: [-3.5, 4, .75], clownfish: [-3.5, 4, .75], yellowTang: [-3.5, 4, .75], moorish: [-3.5, 4, .75], butterfly: [-3.5, 4, .75], gramma: [-3.5, 4, .75],
   danio: [0, 4.2, .75], guppy: [.6, 3.8, .85], betta: [1, 3.6, .82],
   neon: [-1.8, 3.2, .68], angelfish: [-2, 3.8, .74], goldfish: [-3.6, 4, .86],
   corydoras: [-5, 4.5, .72],

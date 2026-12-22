@@ -35,6 +35,12 @@ export function loadSettings(): AquariumSettings {
       settings.stock[id] = Math.min(remaining, maxCount, Number.isInteger(count) && count >= 0 ? count : settings.stock[id]);
       remaining -= settings.stock[id];
     }
+    if (data.alternateStock && SPECIES.every(({ id, maxCount }) => {
+      const n = data.alternateStock[id];
+      return Number.isInteger(n) && n >= 0 && n <= maxCount;
+    }) && SPECIES.reduce((sum, { id }) => sum + data.alternateStock[id], 0) <= MAX_TOTAL_FISH) {
+      settings.alternateStock = data.alternateStock;
+    }
     for (const kind of VEGETATION_KINDS) {
       const density = data.vegetation?.[kind];
       if (Number.isFinite(density) && density >= 0 && density <= 1) settings.vegetation[kind] = density;

@@ -467,7 +467,53 @@ function coryFin(variant: number): FinPainter {
 /* Registry                                                             */
 /* ------------------------------------------------------------------ */
 
+function reefPaint(id: SpeciesId, colour: string): SpeciesPaint {
+  const base = hex(colour), ink = hex("#091431"), ivory = hex("#fff9e9"), lemon = hex("#ffdc18");
+  return {
+    variants: 1, emissive: true,
+    look: { roughness: .39, metalness: .13, emissiveIntensity: .55, rim: base, bumpScale: .2 },
+    scale: { nx: 36, ny: 15, strength: .07 },
+    eye: { iris: hex("#eeae49"), ring: ink, sclera: ink, pupil: .39, irisRadius: .79 },
+    body: () => (p,u,y) => {
+      setC(p,base);
+      const x = u + .037*y;
+      if (id === "blueTang") {
+        const band = Math.abs(y - (.1 + .56*Math.sin(u*3.65)));
+        if ((band < .25 && u < .86) || (u < .59 && Math.abs(y+.14-.25*u) < .15)) setC(p,ink);
+        if (u < .135*(1-Math.abs(y))) setC(p,lemon);
+      } else if (id === "clownfish") {
+        const d = Math.min(Math.abs(x-.12)+.024, Math.abs(u-.453-.067*Math.exp(-9*y*y)), Math.abs(x-.717));
+        if (d < .083) setC(p,d < .06 ? ivory : ink);
+      } else if (id === "gramma") {
+        blend(p,lemon,smoothstep(.56,.39,u+.055*Math.sin(36*y)));
+        if (u>.64 && Math.abs(y-.29+2*(u-.82))<.075) setC(p,ink);
+      } else if (id === "butterfly") {
+        if (Math.abs(Math.sin((x-.82)*13))>.61) setC(p,ivory);
+        const d = Math.hypot((u-.25)*3,y-.55);
+        if (d<.24) setC(p,d<.19 ? ink : ivory);
+      } else if (id === "moorish") {
+        if (x<.25 || x>.65) setC(p,lemon);
+        if (Math.abs(x-.32)<.107 || Math.abs(x-.795)<.085) setC(p,ink);
+      } else if (u<.18 && Math.abs(y)<.09) setC(p,ivory);
+      blend(p,ivory,.16*smoothstep(-.24,-.96,y));
+      glow(p,[p.r,p.g,p.b],.27);
+    },
+    fin: () => (k,u,_v,o) => {
+      const c = id==="blueTang" && (k===0 || k===3) || id==="gramma" && k===0 ? lemon : base;
+      mixO(o,c,ink,id==="clownfish" || id==="blueTang" ? smoothstep(.69,.87,u) : .13*u);
+      if (id==="clownfish" && u>.94) tintO(o,ivory,.95);
+      o.a = k===3 ? .51 : .92;
+    },
+  };
+}
+
 const DEFS: Record<SpeciesId, SpeciesPaint> = {
+  blueTang: reefPaint("blueTang", "#2453fa"),
+  clownfish: reefPaint("clownfish", "#ff6915"),
+  yellowTang: reefPaint("yellowTang", "#ffdc22"),
+  moorish: reefPaint("moorish", "#fff6cf"),
+  butterfly: reefPaint("butterfly", "#e49332"),
+  gramma: reefPaint("gramma", "#9f43db"),
   neon: {
     variants: 1,
     look: { roughness: 0.28, metalness: 0.3, emissiveIntensity: 1.0, rim: hex("#2a9db0"), bumpScale: 0.5 },
@@ -520,6 +566,7 @@ const DEFS: Record<SpeciesId, SpeciesPaint> = {
 };
 
 export const VARIANT_COUNT: Record<SpeciesId, number> = {
+  blueTang: 1, clownfish: 1, yellowTang: 1, moorish: 1, butterfly: 1, gramma: 1,
   neon: DEFS.neon.variants, guppy: DEFS.guppy.variants, betta: DEFS.betta.variants,
   angelfish: DEFS.angelfish.variants, goldfish: DEFS.goldfish.variants,
   danio: DEFS.danio.variants, corydoras: DEFS.corydoras.variants,
