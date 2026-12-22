@@ -178,7 +178,10 @@ export function createFinMaterial(textures: FishTextureSet, u: FishUniforms): TH
     emissiveIntensity: 0.2,
     transparent: true,
     side: THREE.DoubleSide,
-    depthWrite: false,
+    // The focus pass needs the animated fin's depth, even over open water.
+    // Keep alpha blending for the membrane and skip transparent texels.
+    depthWrite: true,
+    alphaTest: 0.01,
     roughness: 0.6,
     metalness: 0,
   });
