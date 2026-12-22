@@ -105,9 +105,10 @@ export class Fish {
 
   private readonly setDetail: (distant: boolean) => void;
   private readonly home = new THREE.Vector3();
-  private readonly awayZ = random(TANK.minZ + 3, -18);
-  private excursion = random(35, 840);
-  private travelling = false;
+  // Travel uses live randomness, independent of the habitat and paint seeds.
+  private readonly visit = new THREE.Vector3();
+  private trip: "home" | "outward" | "visiting" | "returning" = "home";
+  private tripTimer = random(35, 840);
   private pending = 0;
   private realPending = 0;
 
@@ -196,7 +197,7 @@ export class Fish {
     this.destination.set(
       minX + this.seededRandom() * (maxX - minX),
       depths[0] + this.seededRandom() * (depths[1] - depths[0]),
-      clamp(this.home.z + this.seededRandom() * 9 - 4.5, TANK.minZ + .45, TANK.maxZ - .45),
+      clamp((this.trip === "visiting" ? this.visit.z : this.home.z) + this.seededRandom() * 9 - 4.5, TANK.minZ + .45, TANK.maxZ - .45),
     );
     this.destination.y = Math.max(
       this.destination.y,
@@ -304,7 +305,7 @@ export class Fish {
         this.randomDestination();
         break;
     }
-    if (this.species === "betta" && this.targetSpeed > .1) {
+    if (this.trip === "home" && this.species === "betta" && this.targetSpeed > .1) {
       this.destination.lerp(this.home, .78);
     }
     if (initial && this.behaviour !== "approach") this.stateTimer *= random(0.45, 1);
@@ -339,30 +340,79 @@ export class Fish {
       .distanceToSquared(point) < (.19 + this.definition.length * this.size * .09) ** 2;
   }
 
-  private steer(context: FishUpdateContext, dt: number): void {
-    const hosts = context.anemones;
-    if (this.species === "clownfish" && hosts?.length && this.targetSpeed > .08) {
-      const host = hosts[Math.floor(this.slot / 2) % hosts.length];
-      if (this.destination.distanceToSquared(host) > 3) {
-        this.destination.sub(host).setLength(1.25).add(host);
-        this.destination.y = Math.max(host.y, this.destination.y);
-      }
-    } else if (this.species !== "betta") {
-      this.excursion -= dt;
-      if (this.excursion <= 0) {
-        this.travelling = !this.travelling;
-        // Give slow fish enough time to cross from the rear before turning back.
-        const transit = Math.abs(this.home.z < -8 ? this.home.z : this.awayZ) / this.definition.cruiseSpeed;
-        this.excursion = this.travelling ? transit * 1.4 + random(35, 75) : random(590, 1050);
-      }
-      const rear = this.travelling !== (this.home.z < -8);
-      const goal = rear ? (this.home.z < -8 ? this.home.z : this.awayZ) : 0;
-      if (Math.abs(goal - this.position.z) > 5 || (rear && this.destination.z > -8)) {
-        this.destination.x = this.position.x + 1.6 * Math.sin(this.id + context.elapsed * .12);
-        this.destination.z = goal + 2 * Math.sin(this.id + context.elapsed * .08);
-        this.targetSpeed = this.definition.cruiseSpeed;
-      }
+  private planVisit(origin: THREE.Vector3, territorial: boolean): void {
+    const [low, high] = this.definition.preferredDepth;
+    const roll = Math.random();
+    // Homebodies usually stay close. Even they can occasionally cross the tank.
+    const nearby = territorial && roll < .83;
+    let z: number;
+    if (nearby) z = origin.z + random(-9, 4);
+    else if (roll > .91) z = random(TANK.minZ + 1, TANK.minZ + 7);
+    else if (origin.z < -8 && roll < .68) z = random(-3, 2.5);
+    else z = random(TANK.minZ + 1, TANK.maxZ - .6);
+
+    this.visit.set(
+      nearby ? origin.x + random(-6, 6) : random(TANK.minX + 1, TANK.maxX - 1),
+      Math.random() < .15 ? random(TANK.minY, TANK.maxY - .6) : random(low, high),
+      z,
+    );
+    this.visit.x = clamp(this.visit.x, TANK.minX + .8, TANK.maxX - .8);
+    this.visit.z = clamp(z, TANK.minZ + .8, TANK.maxZ - .6);
+    // A short excursion still needs to clear the two-unit arrival radius.
+    if (Math.hypot(this.visit.x - this.position.x, this.visit.z - this.position.z) < 3) {
+      this.visit.x = this.position.x + (this.position.x > 0 ? -1 : 1) * random(3, 5);
     }
+    this.visit.y = Math.max(this.visit.y, substrateHeight(this.visit.x, this.visit.z) + this.groundClearance());
+  }
+
+  private updateTrip(context: FishUpdateContext, dt: number): void {
+    if (this.food) return;
+    const hosts = context.anemones;
+    const host = this.species === "clownfish" && hosts?.length
+      ? hosts[Math.floor(this.slot / 2) % hosts.length] : undefined;
+    const origin = host ?? this.home;
+    const territorial = this.species === "betta" || this.species === "clownfish";
+    this.tripTimer -= dt;
+
+    if (this.trip === "home" && this.tripTimer <= 0) {
+      this.planVisit(origin, territorial);
+      this.trip = "outward";
+      // A blocked waypoint should never trap a fish in transit.
+      this.tripTimer = 45 + 3 * this.position.distanceTo(this.visit) / this.definition.cruiseSpeed;
+    }
+    if (this.trip === "outward" && this.position.distanceToSquared(this.visit) < 4) {
+      this.trip = "visiting";
+      // Start the stay on arrival so even slow fish get time to explore.
+      this.tripTimer = territorial ? random(8, 36) : random(25, 155);
+      this.stateTimer = 0;
+    }
+    if ((this.trip === "visiting" || this.trip === "outward") && this.tripTimer <= 0) {
+      this.trip = "returning";
+      this.tripTimer = 45 + 3 * this.position.distanceTo(origin) / this.definition.cruiseSpeed;
+    }
+    if (this.trip === "returning" && (this.position.distanceToSquared(origin) < 4 || this.tripTimer <= 0)) {
+      this.trip = "home";
+      this.tripTimer = random(310, 1050);
+      this.stateTimer = 0;
+    }
+
+    const centre = this.trip === "home" || this.trip === "returning" ? origin : this.visit;
+    const inTransit = this.trip === "outward" || this.trip === "returning";
+    if (inTransit || Math.abs(this.position.z - centre.z) > 6) {
+      this.behaviour = "explore";
+      this.destination.copy(centre);
+      this.targetSpeed = this.definition.cruiseSpeed;
+    } else if (this.trip === "home" && host && this.destination.distanceToSquared(host) > 3) {
+      this.destination.sub(host).setLength(1.25).add(host);
+      this.destination.y = Math.max(host.y, this.destination.y);
+    } else if (this.trip === "visiting" || centre.z < -8) {
+      this.destination.z = clamp(this.destination.z, centre.z - 5, centre.z + 5);
+      this.clampDestination();
+    }
+  }
+
+  private steer(context: FishUpdateContext, dt: number): void {
+    this.updateTrip(context, dt);
     this.toDestination.copy(this.food ?? this.destination).sub(this.position);
     const distance = this.toDestination.length();
     if (distance > 0.0001) this.desiredDirection.copy(this.toDestination).multiplyScalar(1 / distance);
@@ -391,7 +441,7 @@ export class Fish {
 
     // Share the separation pass. Local neighbours influence cruising, but fish
     // can break away to dart, investigate plants or approach the glass.
-    const schooling = !this.food && (this.species === "neon" || this.species === "danio" || this.species === "corydoras" || this.species === "angelfish") &&
+    const schooling = !this.food && this.trip !== "outward" && this.trip !== "returning" && (this.species === "neon" || this.species === "danio" || this.species === "corydoras" || this.species === "angelfish") &&
       (this.behaviour === "explore" || this.behaviour === "depth" || this.behaviour === "turn" || this.behaviour === "graze");
     this.schoolCentre.set(0, 0, 0);
     this.schoolHeading.set(0, 0, 0);

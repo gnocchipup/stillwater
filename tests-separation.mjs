@@ -82,6 +82,39 @@ try {
   const original = Math.random;
   Math.random = mulberry32(744);
   try {
+    // Same paint seed, different live random draws. Start each pair at the same point.
+    for (const { id } of SPECIES) {
+      const twins = [new Fish(id, 0, 123), new Fish(id, 0, 123)];
+      const host = twins[0].position.clone();
+      const ctx = {dt:.05, realDt:.05, elapsed:0, night:0, fish:[], plantZones:[], obstacles:[], anemones:[host], reducedMotion:false};
+      for (const f of twins) {
+        f.position.copy(host);
+        f.home.copy(host);
+        f.tripTimer = 0;
+        f.update(ctx);
+        assert.equal(f.trip, "outward");
+        assert.ok(f.visit.distanceTo(host) >= 3);
+      }
+      assert.equal(twins[0].size, twins[1].size);
+      assert.ok(!twins[0].visit.equals(twins[1].visit), id + " repeated a seeded trip");
+      assert.ok(!twins[0].position.equals(twins[1].position));
+      const first = twins[0].visit.clone();
+      const traveller = twins[0];
+      const phases = new Set();
+      for (let i=0; i<20000; i++) {
+        ctx.elapsed += ctx.dt;
+        traveller.update(ctx);
+        phases.add(traveller.trip);
+        if (traveller.trip === "home") break;
+      }
+      assert.ok(phases.has("visiting") && phases.has("returning") && phases.has("home"), id + " " + [...phases]);
+      traveller.tripTimer = 0;
+      traveller.update(ctx);
+      assert.ok(!first.equals(traveller.visit), id + " reused a destination");
+      twins.forEach(f => f.dispose());
+    }
+    console.log("Independent round trips passed for every species");
+    Math.random = mulberry32(744);
     const fish = Array.from({length:MAX_TOTAL_FISH}, (_,i) =>
       new Fish(i<80 ? "neon" : i<160 ? "danio" : "blueTang",0,i,i,i>=25));
     const ctx = {dt:.05, realDt:.05, elapsed:0, night:0, fish, plantZones:[], obstacles:[], reducedMotion:false};
