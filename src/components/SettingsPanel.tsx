@@ -21,9 +21,8 @@ import {
   Waves,
   X,
 } from "lucide-react";
-import { MAX_TOTAL_FISH, SPECIES, totalFish } from "../aquarium/species";
+import { MAX_TOTAL_FISH, availableSpecies, selectHabitat, stockForWater, totalFish } from "../aquarium/species";
 import { VEGETATION_GROUPS } from "../aquarium/plants";
-import { DEFAULT_SETTINGS } from "../aquarium/types";
 import type { AquariumSettings, DofQuality, EngineStats, QualityMode, SpeciesId, VegetationKind } from "../aquarium/types";
 
 type Tab = "fish" | "environment" | "ambience";
@@ -41,7 +40,6 @@ interface SettingsPanelProps {
   regenerating: boolean;
 }
 
-const reefStock = { ...DEFAULT_SETTINGS.stock, neon: 0, guppy: 0, betta: 0, goldfish: 0, angelfish: 0, danio: 0, corydoras: 0, blueTang: 5, clownfish: 6, yellowTang: 3, moorish: 2, butterfly: 3, gramma: 5 };
 
 const speciesColors: Record<SpeciesId, string> = {
   blueTang: "#2453fa", clownfish: "#ff6915", yellowTang: "#ffdc22", moorish: "#fff6cf", butterfly: "#e49332", gramma: "#9f43db",
@@ -193,9 +191,9 @@ export default function SettingsPanel({
               <div><strong>{count}</strong><span>fish in the aquarium</span></div>
               <span className={`stock-status ${count > 34 ? "busy" : ""}`}>{count === 0 ? "Empty" : count > 34 ? "Lively" : "Balanced"}</span>
             </div>
-            <p className="section-intro">Each addition arrives with its own direction, depth, pace, and behaviour clock. Changes happen live.</p>
+            <p className="section-intro">{presets[settings.preset].marine ? "Saltwater" : "Freshwater"} fish for {presets[settings.preset].name}. Switch water types in Habitat to see the other species.</p>
             <div className="species-list">
-              {SPECIES.map((species) => {
+              {availableSpecies(settings.preset).map((species) => {
                 const value = settings.stock[species.id];
                 const atTotalLimit = count >= MAX_TOTAL_FISH;
                 return (
@@ -210,7 +208,7 @@ export default function SettingsPanel({
                     </div>
                     <p>{species.description}</p>
                     <div className="species-stepper-row">
-                      <span>{value === 0 ? "Not in this habitat" : `${value} ${value === 1 ? "fish" : "fish"} · max ${species.maxCount}`}</span>
+                      <span>{value === 0 ? "None stocked" : `${value} ${value === 1 ? "fish" : "fish"} · max ${species.maxCount}`}</span>
                       <div className="stepper">
                         <button type="button" onClick={() => updateStock(species.id, value - 1)} disabled={value === 0} aria-label={`Remove one ${species.name}`} tabIndex={open ? 0 : -1}><Minus size={13} /></button>
                         <output aria-label={`${species.name} count`}>{value}</output>
@@ -224,7 +222,7 @@ export default function SettingsPanel({
             <button
               type="button"
               className="text-button restore-button"
-              onClick={() => update({ stock: { ...(settings.preset === "reef" ? reefStock : DEFAULT_SETTINGS.stock) } })}
+              onClick={() => update({ stock: stockForWater(presets[settings.preset].marine) })}
               tabIndex={open ? 0 : -1}
             >
               <RotateCcw size={13} /> Restore balanced selection <ChevronRight size={13} />
@@ -234,21 +232,24 @@ export default function SettingsPanel({
 
         {tab === "environment" && (
           <section className="tab-content" role="tabpanel">
-            <p className="section-intro">Shape the habitat without interrupting life in the water.</p>
+            <p className="section-intro">Freshwater and saltwater fish counts are saved separately.</p>
             <label className="dof-quality">
               Aquascape
               <select value={settings.preset} disabled={regenerating} onChange={event => {
                 const preset = event.target.value as Preset;
-                const switchWater = (preset === "reef") !== (settings.preset === "reef");
-                const stock = settings.alternateStock ?? (preset === "reef" ? reefStock : DEFAULT_SETTINGS.stock);
-                update({ ...(switchWater ? { stock: { ...stock }, alternateStock: settings.stock } : {}), preset, vegetation: { ...presets[preset].planting } });
+                update(selectHabitat(settings, preset));
               }}>
-                {Object.entries(presets).map(([id, profile]) => <option key={id} value={id}>{profile.name}</option>)}
+                {[false, true].map(marine => (
+                  <optgroup key={String(marine)} label={marine ? "Saltwater" : "Freshwater"}>
+                    {Object.entries(presets).filter(([, profile]) => profile.marine === marine)
+                      .map(([id, profile]) => <option key={id} value={id}>{profile.name}</option>)}
+                  </optgroup>
+                ))}
               </select>
             </label>
             <button type="button" className="regenerate-button" onClick={onRegenerate} disabled={regenerating}>
               <span className="regenerate-icon"><RotateCcw size={16} /></span>
-              <span><strong>{regenerating ? "Creating a new habitat..." : "Regenerate environment"}</strong><small>New plants, rocks, and driftwood. Your fish stay.</small></span>
+              <span><strong>{regenerating ? "Creating a new habitat..." : "Regenerate environment"}</strong><small>New scenery. Your fish stay.</small></span>
               <ChevronRight size={15} />
             </button>
             <div className="control-group">

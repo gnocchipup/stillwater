@@ -316,7 +316,7 @@ export function buildHardscape(group: THREE.Group, fx: SharedFx, layout: Habitat
   }
 
   // Driftwood ------------------------------------------------------------
-  if (layout.preset !== "reef") {
+  if (!presets[layout.preset].marine) {
   const wood = woodTextures();
   const woodMaterial = new THREE.MeshStandardMaterial({
     map: wood.map, bumpMap: wood.bump, bumpScale: 2.2, roughness: 0.93, metalness: 0,

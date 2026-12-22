@@ -50,7 +50,7 @@ Allow extra space beyond the estimated 3.7 GB per hour with sound at 8 Mbps. Kee
 
 ### Fish
 
-Each species has an on/off toggle and a stepper for how many are in the tank. Fish arrive and leave live — no reload — and the tank is capped at 180 fish in total. The 36-unit-deep tank tracks distant residents even when hidden by haze. High and balanced quality use up to 4× MSAA.
+Each species has an on/off toggle and a stepper for how many are in the tank. Fish arrive and leave live — no reload — and the tank is capped at 180 fish in total. The 72-unit-deep tank tracks distant residents even when hidden by haze. High and balanced quality use up to 4× MSAA.
 
 | Species | Scientific name | Default | Max |
 | --- | --- | --- | --- |
@@ -62,7 +62,7 @@ Each species has an on/off toggle and a stepper for how many are in the tank. Fi
 | Zebra Danio | *Danio rerio* | 4 | 80 |
 | Corydoras Catfish | *Corydoras paleatus* | 2 | 48 |
 
-The Tropical reef preset has its own saved stock. Switching back restores freshwater counts. Either stock list can include any species.
+The Fish tab lists only species for the current water type. Tropical reef, Sunlit lagoon and Coral canyon share one saltwater population. Switching back restores your freshwater counts.
 
 | Reef species | Scientific name | Default | Max |
 | --- | --- | --- | --- |
@@ -83,7 +83,7 @@ Under **Ambience**, enable cursor curiosity or a slow cinematic camera. Both are
 
 ### Habitat
 
-- **Aquascape** switches between Stillwater, Amazonian blackwater, lush planted, minimalist riverbed and Tropical reef. Switching loads that preset's planting densities.
+- **Aquascape** switches between Stillwater, Amazonian blackwater, lush planted, minimalist riverbed, Tropical reef, Sunlit lagoon and Coral canyon. Switching loads that preset's planting densities.
 - **Follow local time** blends dawn from 5 to 8 am and dusk from 5 to 8 pm. Lighting remains adjustable throughout the cycle.
 
 - **Regenerate environment** grows a completely new planting plan (new hardscape, new plant placement, new backdrop). Your fish stay where they are.

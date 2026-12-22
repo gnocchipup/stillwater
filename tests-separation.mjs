@@ -50,7 +50,28 @@ try {
   console.log("Fish separation passed");
 
   const { mulberry32 } = await load("noise");
-  const { SPECIES, MAX_TOTAL_FISH } = await load("species");
+  const { SPECIES, MAX_TOTAL_FISH, availableSpecies, selectHabitat, totalFish } = await load("species");
+  const { DEFAULT_SETTINGS } = await load("types");
+  const { loadSettings, saveSettings } = await load("storage");
+  let saved;
+  globalThis.localStorage = { getItem: () => saved, setItem: (_, value) => { saved = value; } };
+  saveSettings({ ...DEFAULT_SETTINGS, stock: { ...DEFAULT_SETTINGS.stock, neon: 12, clownfish: 4 } });
+  let settings = loadSettings();
+  assert.equal(settings.stock.clownfish, 0);
+  assert.equal(totalFish(settings), 25);
+  for (const preset of ["lagoon", "canyon", "reef", "river", "planted", "blackwater", "stillwater"]) {
+    const salt = ["lagoon", "canyon", "reef"].includes(preset);
+    settings = { ...settings, ...selectHabitat(settings, preset) };
+    assert.equal(availableSpecies(preset).length, salt ? 6 : 7);
+    assert.equal(settings.stock.clownfish, salt ? 4 : 0);
+    assert.equal(settings.stock.neon, salt ? 0 : 12);
+    assert.equal(totalFish(settings), availableSpecies(preset).reduce((sum, s) => sum + settings.stock[s.id], 0));
+    saveSettings(settings);
+    settings = loadSettings();
+  }
+  delete globalThis.localStorage;
+  assert.equal(TANK.frontZ - TANK.backZ, 72);
+  console.log("Habitat switching and stock migration passed");
   const { getFishGeometry } = await load("fishGeometry");
   for (const species of SPECIES) {
     for (const far of [false,true]) {
@@ -65,6 +86,8 @@ try {
       new Fish(i<80 ? "neon" : i<160 ? "danio" : "blueTang",0,i,i,i>=25));
     const ctx = {dt:.05, realDt:.05, elapsed:0, night:0, fish, plantZones:[], obstacles:[], reducedMotion:false};
     const hidden = new Set(fish.filter(f=>!f.root.visible));
+    const far = new Set(fish.filter(f => f.position.z < -40));
+    assert.ok(far.size > 0);
     const returned = new Set();
     for (let step=0;step<5200;step++) {
       ctx.elapsed += ctx.dt;
@@ -74,6 +97,7 @@ try {
       }
       separateFish(fish);
     }
+    assert.ok([...far].some(f => returned.has(f.id)));
     assert.ok(hidden.size > 50 && returned.size > 0 && returned.size < hidden.size / 2);
     assert.ok(fish.every(f=>Number.isFinite(f.position.length()) && f.position.z >= TANK.minZ && f.position.z <= TANK.maxZ));
     console.log(fish.length, "residents,", hidden.size, "initially hidden,", returned.size, "visited the foreground");

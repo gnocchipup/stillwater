@@ -195,13 +195,13 @@ export class AquariumEnvironment {
         depthWrite: true,
       });
     const back = new THREE.Mesh(new THREE.PlaneGeometry(18.2, 10.3), make(0, 1));
-    back.position.set(0, 0.12, -32.08);
-    const left = new THREE.Mesh(new THREE.PlaneGeometry(36.2, 10.3), make(0.24, 0));
+    back.position.set(0, 0.12, TANK.backZ - .08);
+    const left = new THREE.Mesh(new THREE.PlaneGeometry(TANK.depth + .2, 10.3), make(0.24, 0));
     left.rotation.y = Math.PI / 2;
-    left.position.set(-9.06, 0.12, -14);
-    const right = new THREE.Mesh(new THREE.PlaneGeometry(36.2, 10.3), make(1, 0.76));
+    left.position.set(-9.06, 0.12, TANK.centerZ);
+    const right = new THREE.Mesh(new THREE.PlaneGeometry(TANK.depth + .2, 10.3), make(1, 0.76));
     right.rotation.y = -Math.PI / 2;
-    right.position.set(9.06, 0.12, -14);
+    right.position.set(9.06, 0.12, TANK.centerZ);
     this.group.add(back, left, right);
   }
 
@@ -210,9 +210,9 @@ export class AquariumEnvironment {
   /* ---------------------------------------------------------------- */
 
   private createSubstrate(occluders: THREE.Vector4[], target: THREE.Group): (plants: THREE.InstancedMesh[]) => void {
-    const geometry = new THREE.PlaneGeometry(18.1, 36.1, 160, 220);
+    const geometry = new THREE.PlaneGeometry(18.1, TANK.depth + .1, 160, TANK.depth * 6);
     geometry.rotateX(-Math.PI / 2);
-    geometry.translate(0, 0, -14);
+    geometry.translate(0, 0, TANK.centerZ);
     const position = geometry.getAttribute("position") as THREE.BufferAttribute;
     for (let i = 0; i < position.count; i += 1) {
       position.setY(i, substrateHeight(position.getX(i), position.getZ(i)));
@@ -223,11 +223,11 @@ export class AquariumEnvironment {
     // replaces the fixed 16-object loop and includes even the smaller stones.
     const canvas = document.createElement("canvas");
     canvas.width = 768;
-    canvas.height = 1536;
+    canvas.height = Math.round(TANK.depth * 128 / 3);
     const ctx = canvas.getContext("2d")!;
     const contact = new THREE.CanvasTexture(canvas);
     const { width, height } = geometry.parameters;
-    ctx.setTransform(canvas.width / width, 0, 0, canvas.height / height, canvas.width / 2, canvas.height * (height / 2 + 14) / height);
+    ctx.setTransform(canvas.width / width, 0, 0, canvas.height / height, canvas.width / 2, canvas.height * (height / 2 - TANK.centerZ) / height);
     const shade = (x: number, z: number, radius: number, opacity: number) => {
       const extent = radius * 1.55;
       const gradient = ctx.createRadialGradient(x, z, 0, x, z, extent);
@@ -284,7 +284,7 @@ export class AquariumEnvironment {
     return (plants) => {
       ctx.globalAlpha = 1;
       ctx.fillStyle = "white";
-      ctx.fillRect(-width / 2, -height / 2 - 14, width, height);
+      ctx.fillRect(-width / 2, -height / 2 + TANK.centerZ, width, height);
       for (const o of occluders) shade(o.x, o.y, o.z, o.w);
       for (const mesh of plants) {
         for (let i = 0; i < mesh.count; i++) {
@@ -313,7 +313,7 @@ export class AquariumEnvironment {
       const hardscape = buildHardscape(next, this.fx, layout, fishPositions);
       const updateContact = this.createSubstrate(hardscape.occluders, next);
       const plants = buildPlants(next, this.fx, hardscape.anchors, layout);
-      const hosts = buildColonies(next, this.fx, layout.seed, settings.preset === "reef", hardscape.obstacles);
+      const hosts = buildColonies(next, this.fx, layout.seed, settings.preset, hardscape.obstacles);
       this.anemones.splice(0, this.anemones.length, ...hosts);
       const backdrop = refreshBackdrop ? paintBackdrop(layout.seed ^ 0x82a75) : null;
       const previous = this.habitat;
@@ -346,12 +346,12 @@ export class AquariumEnvironment {
   /* ---------------------------------------------------------------- */
 
   private createGlass(): void {
-    const box = new THREE.BoxGeometry(18.15, 10.15, 36.15);
+    const box = new THREE.BoxGeometry(18.15, 10.15, TANK.depth + .15);
     const edges = new THREE.LineSegments(
       new THREE.EdgesGeometry(box),
       new THREE.LineBasicMaterial({ color: "#a8dcd8", transparent: true, opacity: 0.5 }),
     );
-    edges.position.set(0,.12,-14);
+    edges.position.set(0,.12,TANK.centerZ);
     this.group.add(edges);
     box.dispose();
 
@@ -388,13 +388,13 @@ export class AquariumEnvironment {
       side: THREE.DoubleSide,
     });
     for (const side of [-1, 1]) {
-      const panel = new THREE.Mesh(new THREE.PlaneGeometry(36.05, 10.05), glassMaterial);
+      const panel = new THREE.Mesh(new THREE.PlaneGeometry(TANK.depth + .05, 10.05), glassMaterial);
       panel.rotation.y = Math.PI / 2;
-      panel.position.set(side * 9.04, 0.12, -14);
+      panel.position.set(side * 9.04, 0.12, TANK.centerZ);
       panel.renderOrder = 11;
-      const reflection = new THREE.Mesh(new THREE.PlaneGeometry(36.0, 10.0), sheen);
+      const reflection = new THREE.Mesh(new THREE.PlaneGeometry(TANK.depth, 10.0), sheen);
       reflection.rotation.y = Math.PI / 2;
-      reflection.position.set(side * 9.03, 0.12, -14);
+      reflection.position.set(side * 9.03, 0.12, TANK.centerZ);
       reflection.renderOrder = 13;
       this.group.add(panel, reflection);
     }
@@ -407,7 +407,7 @@ export class AquariumEnvironment {
     const seam = new THREE.MeshStandardMaterial({ color: "#0c1517", roughness: 0.45, metalness: 0.1 });
     const vertical = new THREE.BoxGeometry(0.16, 10.2, 0.16);
     for (const x of [-9.07, 9.07]) {
-      for (const z of [-32.07, 4.07]) {
+      for (const z of [TANK.backZ - .07, 4.07]) {
         const bar = new THREE.Mesh(vertical, seam);
         bar.position.set(x, 0.12, z);
         this.group.add(bar);
@@ -415,16 +415,16 @@ export class AquariumEnvironment {
     }
     const rimMaterial = new THREE.MeshStandardMaterial({ color: "#1a2c2f", roughness: 0.3, metalness: 0.75, envMapIntensity: 1.4 });
     const long = new THREE.BoxGeometry(18.45, 0.14, 0.2);
-    const deep = new THREE.BoxGeometry(0.2, 0.14, 36.3);
+    const deep = new THREE.BoxGeometry(0.2, 0.14, TANK.depth + .3);
     for (const y of [-5.0, 5.2]) {
-      for (const z of [-32.1, 4.1]) {
+      for (const z of [TANK.backZ - .1, 4.1]) {
         const rail = new THREE.Mesh(long, rimMaterial);
         rail.position.set(0, y, z);
         this.group.add(rail);
       }
       for (const x of [-9.1, 9.1]) {
         const rail = new THREE.Mesh(deep, rimMaterial);
-        rail.position.set(x, y, -14);
+        rail.position.set(x, y, TANK.centerZ);
         this.group.add(rail);
       }
     }
@@ -476,9 +476,9 @@ export class AquariumEnvironment {
       side: THREE.DoubleSide,
       depthWrite: false,
     });
-    const surface = new THREE.Mesh(new THREE.PlaneGeometry(18, 36, 36, 48), material);
+    const surface = new THREE.Mesh(new THREE.PlaneGeometry(18, TANK.depth, 36, 96), material);
     surface.rotation.x = -Math.PI / 2;
-    surface.position.set(0,TANK.surfaceY,-14);
+    surface.position.set(0,TANK.surfaceY,TANK.centerZ);
     surface.renderOrder = 4;
     this.group.add(surface);
   }

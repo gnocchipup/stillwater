@@ -1,6 +1,6 @@
 import { presets } from "./presets";
 import { DEFAULT_SETTINGS, VEGETATION_KINDS, type AquariumSettings } from "./types";
-import { MAX_TOTAL_FISH, SPECIES } from "./species";
+import { MAX_TOTAL_FISH, stockForWater } from "./species";
 
 const key = "stillwater.aquarium.v1";
 export const newSeed = () => Math.floor(Math.random() * 2 ** 32);
@@ -29,18 +29,16 @@ export function loadSettings(): AquariumSettings {
     }
     if (["auto", "high", "balanced", "eco"].includes(data.quality)) settings.quality = data.quality;
     if (["low", "standard"].includes(data.dofQuality)) settings.dofQuality = data.dofQuality;
-    let remaining = MAX_TOTAL_FISH;
-    for (const { id, maxCount } of SPECIES) {
-      const count = data.stock?.[id];
-      settings.stock[id] = Math.min(remaining, maxCount, Number.isInteger(count) && count >= 0 ? count : settings.stock[id]);
-      remaining -= settings.stock[id];
+    const marine = presets[settings.preset].marine;
+    settings.stock = stockForWater(marine, data.stock);
+    // Keep previously mixed species available in their own water type.
+    const other = stockForWater(!marine, data.alternateStock);
+    for (const id of Object.keys(other) as Array<keyof typeof other>) {
+      if (!settings.stock[id] && data.stock?.[id] > 0 && !data.alternateStock?.[id]) {
+        other[id] = data.stock[id];
+      }
     }
-    if (data.alternateStock && SPECIES.every(({ id, maxCount }) => {
-      const n = data.alternateStock[id];
-      return Number.isInteger(n) && n >= 0 && n <= maxCount;
-    }) && SPECIES.reduce((sum, { id }) => sum + data.alternateStock[id], 0) <= MAX_TOTAL_FISH) {
-      settings.alternateStock = data.alternateStock;
-    }
+    settings.alternateStock = stockForWater(!marine, other);
     for (const kind of VEGETATION_KINDS) {
       const density = data.vegetation?.[kind];
       if (Number.isFinite(density) && density >= 0 && density <= 1) settings.vegetation[kind] = density;

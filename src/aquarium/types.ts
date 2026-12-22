@@ -102,18 +102,22 @@ export interface EngineStats {
   fishCount: number;
 }
 
+const depth = 72;
+const frontZ = 4;
 export const TANK = {
+  depth, frontZ,
+  centerZ: frontZ - depth / 2,
+  backZ: frontZ - depth,
   minX: -8.35,
   maxX: 8.35,
   minY: -4.25,
   maxY: 3.95,
-  minZ: -31.25,
-  maxZ: 3.25,
+  minZ: frontZ - depth + .75,
+  maxZ: frontZ - .75,
   floorY: -4.35,
   surfaceY: 4.65,
   width: 18,
   height: 10,
-  depth: 36,
 } as const;
 
 export const DEFAULT_SETTINGS: AquariumSettings = {

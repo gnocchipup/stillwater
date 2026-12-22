@@ -1,3 +1,4 @@
+import { presets, type Preset } from "./presets";
 import type { AquariumSettings, SpeciesDefinition, SpeciesId } from "./types";
 
 export const SPECIES: SpeciesDefinition[] = [
@@ -193,3 +194,33 @@ export function totalFish(settings: AquariumSettings): number {
 }
 
 export const MAX_TOTAL_FISH = 180;
+
+const marineSpecies = new Set<SpeciesId>(["blueTang", "clownfish", "yellowTang", "moorish", "butterfly", "gramma"]);
+
+export function availableSpecies(preset: Preset) {
+  return SPECIES.filter(({ id }) => marineSpecies.has(id) === presets[preset].marine);
+}
+
+export function stockForWater(marine: boolean, saved?: Partial<AquariumSettings["stock"]>) {
+  const stock = {} as AquariumSettings["stock"];
+  let remaining = MAX_TOTAL_FISH;
+  for (const { id, defaultCount, maxCount } of SPECIES) {
+    const value = saved?.[id];
+    const count = typeof value === "number" && Number.isInteger(value) && value >= 0 ? value : defaultCount;
+    stock[id] = marineSpecies.has(id) === marine ? Math.min(count, maxCount, remaining) : 0;
+    remaining -= stock[id];
+  }
+  return stock;
+}
+
+export function selectHabitat(settings: AquariumSettings, preset: Preset): Partial<AquariumSettings> {
+  const profile = presets[preset];
+  const changeWater = profile.marine !== presets[settings.preset].marine;
+  return {
+    preset, vegetation: { ...profile.planting },
+    ...(changeWater ? {
+      stock: stockForWater(profile.marine, settings.alternateStock),
+      alternateStock: settings.stock,
+    } : {}),
+  };
+}

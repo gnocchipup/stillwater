@@ -105,6 +105,7 @@ export class Fish {
 
   private readonly setDetail: (distant: boolean) => void;
   private readonly home = new THREE.Vector3();
+  private readonly awayZ = random(TANK.minZ + 3, -18);
   private excursion = random(35, 840);
   private travelling = false;
   private pending = 0;
@@ -350,10 +351,12 @@ export class Fish {
       this.excursion -= dt;
       if (this.excursion <= 0) {
         this.travelling = !this.travelling;
-        this.excursion = this.travelling ? random(72, 125) : random(590, 1050);
+        // Give slow fish enough time to cross from the rear before turning back.
+        const transit = Math.abs(this.home.z < -8 ? this.home.z : this.awayZ) / this.definition.cruiseSpeed;
+        this.excursion = this.travelling ? transit * 1.4 + random(35, 75) : random(590, 1050);
       }
       const rear = this.travelling !== (this.home.z < -8);
-      const goal = rear ? (this.home.z < -8 ? this.home.z : -21) : 0;
+      const goal = rear ? (this.home.z < -8 ? this.home.z : this.awayZ) : 0;
       if (Math.abs(goal - this.position.z) > 5 || (rear && this.destination.z > -8)) {
         this.destination.x = this.position.x + 1.6 * Math.sin(this.id + context.elapsed * .12);
         this.destination.z = goal + 2 * Math.sin(this.id + context.elapsed * .08);

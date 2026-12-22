@@ -14,7 +14,7 @@ import { disposeFishGeometries } from "./fishGeometry";
 import { FishShadows } from "./FishShadows";
 import { MAX_TOTAL_FISH, SPECIES } from "./species";
 import { disposeFishTextures, VARIANT_COUNT } from "./textures";
-import { DEFAULT_SETTINGS, VEGETATION_KINDS } from "./types";
+import { DEFAULT_SETTINGS, TANK, VEGETATION_KINDS } from "./types";
 import type { AquariumSettings, EngineStats, QualityMode, SpeciesId } from "./types";
 
 type ActualQuality = EngineStats["quality"];
@@ -48,6 +48,7 @@ export class AquariumEngine {
   private readonly rimLight: THREE.PointLight;
   private readonly envTarget: THREE.WebGLRenderTarget;
   private readonly onStats?: (stats: EngineStats) => void;
+  private readonly depthBands: Fish[][] = Array.from({ length: Math.ceil(TANK.depth / 5) + 1 }, () => []);
   private readonly fishContext: FishUpdateContext;
   private readonly lineup: { yaw: number; distance: number; cx: number; cy: number } | null;
   /** Debug only (?still=N): stop rendering after N frames so a screenshot can be taken on slow software GL. */
@@ -226,6 +227,7 @@ export class AquariumEngine {
     // Keep attenuation tied to the water column when portrait framing pulls the camera back.
     const distance = this.lineup?.distance ?? this.baseDistance;
     const fog = this.scene.fog as THREE.Fog;
+    this.camera.far = distance - TANK.backZ + 10;
     fog.near = Math.max(0, distance - 4.5);
     fog.far = distance + 14;
     this.camera.updateProjectionMatrix();
@@ -455,8 +457,9 @@ export class AquariumEngine {
     context.elapsed = this.elapsed;
     if (!this.lineup) this.feeding.update(Math.min(dt, .05), this.fish);
     // Adjacent five-unit bands cover the longest steering range (4.5).
-    const bands: Fish[][] = Array.from({ length: 9 }, () => []);
-    const band = (f: Fish) => Math.floor((4 - f.position.z) / 5);
+    const bands = this.depthBands;
+    for (const list of bands) list.length = 0;
+    const band = (f: Fish) => Math.floor((TANK.frontZ - f.position.z) / 5);
     if (!this.lineup) for (const f of this.fish) {
       const k = band(f);
       for (let j = Math.max(0,k-1); j <= k+1; j++) bands[j].push(f);
