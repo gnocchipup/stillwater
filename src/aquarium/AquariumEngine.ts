@@ -8,7 +8,7 @@ import * as THREE from "three";
 import { AquariumEnvironment } from "./Environment";
 import { BubbleAudio } from "./BubbleAudio";
 import { DepthOfField } from "./DepthOfField";
-import { Fish } from "./Fish";
+import { Fish, startingDepths } from "./Fish";
 import type { FishUpdateContext } from "./Fish";
 import { disposeFishGeometries } from "./fishGeometry";
 import { FishShadows } from "./FishShadows";
@@ -244,7 +244,7 @@ export class AquariumEngine {
     this.resize();
   }
 
-  private addFish(species: SpeciesId): void {
+  private addFish(species: SpeciesId, startZ = 0): void {
     // Exhaust the available base patterns before repeating one, even after removals.
     const counts = Array<number>(VARIANT_COUNT[species]).fill(0);
     for (const fish of this.fish) {
@@ -254,25 +254,22 @@ export class AquariumEngine {
     const choices = counts.map((_, i) => i).filter((i) => counts[i] === least);
     const slot = counts.reduce((a, b) => a + b, 0);
     const seed = this.settings.fishSeed ^ Math.imul(1 + SPECIES.findIndex(s => s.id === species), 0x9e3779b1) ^ slot;
-    const residentCount = this.fish.filter(f => !f.removing).length;
-    const deep = residentCount >= 25 && slot >= 2 && slot % 10 !== 0;
-    const fish = new Fish(species, choices[Math.floor(mulberry32(seed)() * choices.length)], seed, slot, deep);
+    const fish = new Fish(species, choices[Math.floor(mulberry32(seed)() * choices.length)], seed, slot, startZ);
     this.fish.push(fish);
     this.fishGroup.add(fish.root);
   }
 
-  private syncSpecies(species: SpeciesId, desiredCount: number): void {
-    const active = this.fish.filter((fish) => fish.species === species && !fish.removing);
-    const desired = Math.max(0, Math.min(desiredCount, SPECIES.find((item) => item.id === species)?.maxCount ?? desiredCount));
-    if (active.length < desired) {
-      for (let i = active.length; i < desired; i += 1) this.addFish(species);
-    } else if (active.length > desired) {
-      for (let i = desired; i < active.length; i += 1) active[i].beginRemoval();
-    }
-  }
-
   private syncAllFish(): void {
-    for (const species of SPECIES) this.syncSpecies(species.id, this.settings.stock[species.id]);
+    // Only new arrivals get positions. Existing swimmers keep their journeys.
+    const arrivals: SpeciesId[] = [];
+    for (const { id, maxCount } of SPECIES) {
+      const active = this.fish.filter(f => f.species === id && !f.removing);
+      const desired = Math.max(0, Math.min(this.settings.stock[id], maxCount));
+      for (let i = desired; i < active.length; i++) active[i].beginRemoval();
+      for (let i = active.length; i < desired; i++) arrivals.push(id);
+    }
+    const depths = startingDepths(arrivals.length);
+    arrivals.forEach((id, index) => this.addFish(id, depths[index]));
   }
 
   private projectPointer(x: number, y: number, z: number) {
@@ -349,12 +346,8 @@ export class AquariumEngine {
     if (this.disposed) return;
     const previous = this.settings;
     this.settings = cloneSettings(settings);
-    if (!this.lineup) {
-      for (const species of SPECIES) {
-        if (previous.stock[species.id] !== settings.stock[species.id]) {
-          this.syncSpecies(species.id, settings.stock[species.id]);
-        }
-      }
+    if (!this.lineup && SPECIES.some(({ id }) => previous.stock[id] !== settings.stock[id])) {
+      this.syncAllFish();
     }
     if (previous.preset !== settings.preset) this.environment.regenerateHabitat(settings);
     if (previous.quality !== settings.quality) {

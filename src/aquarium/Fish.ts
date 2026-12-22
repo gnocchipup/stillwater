@@ -47,6 +47,25 @@ function clamp(value: number, min: number, max: number): number {
   return Math.max(min, Math.min(max, value));
 }
 
+const visibleLimit = -15.5;
+
+/** Randomly round a batch to 35/35/20/10, then mix species across the four zones. */
+export function startingDepths(count: number): number[] {
+  const offset = Math.random();
+  const depths = Array.from({ length: count }, (_, i) => {
+    const fraction = (i + offset) / count;
+    if (fraction < .35) return random(-3, TANK.maxZ - .5);
+    if (fraction < .70) return random(visibleLimit, -3);
+    if (fraction < .90) return random(-40, visibleLimit);
+    return random(TANK.minZ + 1, -40);
+  });
+  for (let i = depths.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [depths[i], depths[j]] = [depths[j], depths[i]];
+  }
+  return depths;
+}
+
 export class Fish {
   readonly id = nextFishId++;
   readonly species: SpeciesId;
@@ -112,7 +131,7 @@ export class Fish {
   private pending = 0;
   private realPending = 0;
 
-  constructor(species: SpeciesId, readonly variant: number, paintSeed: number, readonly slot = 0, deep = false) {
+  constructor(species: SpeciesId, readonly variant: number, paintSeed: number, readonly slot = 0, startZ = 0) {
     const paint = mulberry32(paintSeed);
     this.species = species;
     this.definition = SPECIES_BY_ID[species];
@@ -149,14 +168,15 @@ export class Fish {
     this.position.set(
       random(TANK.minX + 1, TANK.maxX - 1),
       random(this.definition.preferredDepth[0], this.definition.preferredDepth[1]),
-      deep ? random(TANK.minZ + 1, -16.5) : random(-3, 2.75),
+      startZ,
     );
     if (species === "corydoras") {
       this.position.y = substrateHeight(this.position.x, this.position.z) + this.floorClearance;
     }
     this.position.y = Math.max(this.position.y, substrateHeight(this.position.x, this.position.z) + this.floorClearance);
     this.home.copy(this.position);
-    this.root.visible = !deep || this.position.z > -15.5;
+    this.root.visible = this.position.z > visibleLimit;
+    if (this.root.visible) this.setDetail(startZ < -6);
     this.root.position.copy(this.position);
     this.direction.set(random(-1, 1), random(-0.25, 0.25), random(-1, 1)).normalize();
     this.desiredDirection.copy(this.direction);
@@ -580,7 +600,7 @@ export class Fish {
     this.velocity.copy(this.direction).multiplyScalar(this.speed);
     if (!this.removing) this.position.addScaledVector(this.velocity, dt);
     this.constrainPosition();
-    this.root.visible = this.position.z > -15.5;
+    this.root.visible = this.position.z > visibleLimit;
     if (!this.root.visible) {
       this.lastYaw = Math.atan2(-this.direction.z, this.direction.x);
       return;

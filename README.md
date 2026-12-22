@@ -77,7 +77,7 @@ The Fish tab lists only species for the current water type. Tropical reef, Sunli
 
 Click or tap the water to scatter three flakes. Two fish can forage at once. Corydoras pick up settled food and leftovers fade away. Feeding is always optional.
 
-Stillwater saves the current tank in browser local storage under `stillwater.aquarium.v1`. Habitat and appearance seeds, stock, planting and controls persist. Fish resume swimming from fresh positions. Live randomness controls each fish’s trips, independently of both saved seeds. Fish choose new three-dimensional destinations and linger after arriving. Bettas and clownfish usually explore closer to their territories or anemones. Private browsing and local file restrictions can limit storage.
+Stillwater saves the current tank in browser local storage under `stillwater.aquarium.v1`. Habitat and appearance seeds, stock, planting and controls persist. Each new group starts with about 35% in the foreground, 35% in the middle distance, 20% in deep water and 10% in the far reaches. The last two groups begin beyond visibility. Positions are shuffled across species each session. Live randomness controls each fish’s trips, independently of both saved seeds. Fish choose new three-dimensional destinations and linger after arriving. Bettas and clownfish usually explore closer to their territories or anemones. Private browsing and local file restrictions can limit storage.
 
 Under **Ambience**, enable cursor curiosity or a slow cinematic camera. Both are off by default and pause with the system reduced-motion preference.
 

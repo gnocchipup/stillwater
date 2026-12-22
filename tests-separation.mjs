@@ -8,7 +8,7 @@ const server = await createServer({
 });
 try {
   const load = name => server.ssrLoadModule("/src/aquarium/" + name + ".ts");
-  const { Fish } = await load("Fish");
+  const { Fish, startingDepths } = await load("Fish");
   const { separateFish } = await load("separation");
   const { TANK } = await load("types");
   const { substrateHeight } = await load("terrain");
@@ -115,12 +115,30 @@ try {
     }
     console.log("Independent round trips passed for every species");
     Math.random = mulberry32(744);
+    const counts = depths => {
+      const bins = [0, 0, 0, 0];
+      for (const z of depths) {
+        assert.ok(z >= TANK.minZ && z <= TANK.maxZ);
+        bins[z >= -3 ? 0 : z > -15.5 ? 1 : z >= -40 ? 2 : 3]++;
+      }
+      return bins;
+    };
+    for (const n of [1, 18, 24, 180]) {
+      for (let round = 0; round < 100; round++) {
+        const bins = counts(startingDepths(n));
+        [.35, .35, .20, .10].forEach((weight, i) => assert.ok(Math.abs(bins[i] - n * weight) < 1));
+      }
+    }
+    const depths = startingDepths(MAX_TOTAL_FISH);
+    assert.deepEqual(counts(depths), [63, 63, 36, 18]);
+    assert.ok(depths.slice(0,25).some(z => z < -15.5));
     const fish = Array.from({length:MAX_TOTAL_FISH}, (_,i) =>
-      new Fish(i<80 ? "neon" : i<160 ? "danio" : "blueTang",0,i,i,i>=25));
+      new Fish(i<80 ? "neon" : i<160 ? "danio" : "blueTang",0,i,i,depths[i]));
     const ctx = {dt:.05, realDt:.05, elapsed:0, night:0, fish, plantZones:[], obstacles:[], reducedMotion:false};
     const hidden = new Set(fish.filter(f=>!f.root.visible));
     const far = new Set(fish.filter(f => f.position.z < -40));
-    assert.ok(far.size > 0);
+    assert.equal(far.size, 18);
+    assert.equal(hidden.size, 54);
     const returned = new Set();
     for (let step=0;step<5200;step++) {
       ctx.elapsed += ctx.dt;
