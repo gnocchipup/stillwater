@@ -6,6 +6,10 @@ import { substrateHeight } from "./terrain";
 import type { SwimObstacle } from "./Fish";
 
 export function buildColonies(group: THREE.Group, fx: SharedFx, seed: number, preset: Preset, obstacles: SwimObstacle[]) {
+  if ("alien" in presets[preset]) {
+    buildAlienScenery(group, seed, preset, obstacles);
+    return [];
+  }
   const reef = presets[preset].marine;
   const lagoon = preset === "lagoon";
   const canyon = preset === "canyon";
@@ -77,4 +81,59 @@ export function buildColonies(group: THREE.Group, fx: SharedFx, seed: number, pr
   mesh.count = count;
   group.add(mesh);
   return hosts;
+}
+
+function buildAlienScenery(group: THREE.Group, seed: number, preset: Preset, obstacles: SwimObstacle[]) {
+  const rnd = mulberry32(seed ^ 9741);
+  const garden = preset === "bloom", vents = preset === "vents";
+  const stone = new THREE.InstancedMesh(
+    vents ? new THREE.CylinderGeometry(.55,1,1,8) : new THREE.DodecahedronGeometry(1),
+    new THREE.MeshStandardMaterial({ roughness:.87 }), 256);
+  const lights = new THREE.InstancedMesh(new THREE.SphereGeometry(1,10,7),
+    new THREE.MeshBasicMaterial(), 512);
+  stone.count = lights.count = 0;
+  const part = new THREE.Object3D();
+  function place(mesh: THREE.InstancedMesh, colour: number, x:number,y:number,z:number,
+    w:number,h:number,d:number, angle=0) {
+    part.position.set(x,y,z);
+    part.scale.set(w,h,d);
+    part.rotation.set(0,angle,0);
+    part.updateMatrix();
+    mesh.setMatrixAt(mesh.count,part.matrix);
+    mesh.setColorAt(mesh.count++,new THREE.Color(colour));
+  }
+  if (preset === "twilight") {
+    // Frame the open swimming channel with a broken basalt vault.
+    for (let i=0;i<=36;i++) {
+      const a = i*Math.PI/36;
+      const x = 8*Math.cos(a), y = -3.9+9*Math.sin(a);
+      place(stone,0x423966,x,y,-5,1+rnd(),1+rnd(),1.3,i);
+      place(lights,0x7ebfff,x*.88,y-.83,-3.9,.05,.1+rnd()*.36,.05);
+      obstacles.push({position:new THREE.Vector3(x,y,-5),radius:1.36});
+    }
+  }
+  for (let i=0;i<32;i++) {
+    const x = (i%2 ? 1 : -1)*(rnd()*5.9+2), z = 1.5-rnd()*12;
+    const y = substrateHeight(x,z)-.1;
+    const h = .45+rnd()*(vents ? 2.35 : 1.2);
+    if (garden) {
+      const top = i%3 ? y+h : 3.82+rnd()*.48;
+      const colour = [0x57ffd9,0xf68acf,0x9f99ff][i%3];
+      place(stone,0x267578,x,top-h/2,z,.035,h*.54,.035);
+      for (let j=0;j<8;j++) {
+        const a = j*Math.PI/4;
+        place(lights,colour,x+.23*Math.cos(a),top,z-.23*Math.sin(a),.24,.042,.078,a);
+      }
+      place(lights,0xffedab,x,top+.045,z,.12,.085,.12);
+    } else {
+      obstacles.push({position:new THREE.Vector3(x,y+h*.5,z),radius:h*.46});
+      for (let j=0;j<4;j++) {
+        const px = x+.38*Math.sin(j*2), pz = z+.38*Math.cos(j*2);
+        const height = j ? h*(.4+.52*rnd()) : h;
+        place(stone,vents ? 0x51333c : 0x39355d,px,y+height/2,pz,.29,vents ? height : height*.58,.29);
+        place(lights,vents ? 0xff783a : 0x669fff,px,y+height,pz,.15,vents ? .035 : .19,.15);
+      }
+    }
+  }
+  group.add(stone,lights);
 }

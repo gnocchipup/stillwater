@@ -25,6 +25,7 @@ export interface FishUniforms {
 // Limit hue shifts for species with identifying stripes. Ornamental strains
 // can use the whole colour wheel. Body and fins share one permanent palette.
 const HUE_RANGE: Record<SpeciesId, number> = {
+  veilglass: 7, petalwing: 7, helixplume: 7, frillspine: 7, chitinback: 7, crownspike: 7, orbitlure: 7, discveil: 7,
   blueTang: 8, clownfish: 8, yellowTang: 8, moorish: 8, butterfly: 8, gramma: 8,
   guppy: 180, betta: 180, angelfish: 36, goldfish: 16, danio: 30, neon: 24, corydoras: 18,
 };

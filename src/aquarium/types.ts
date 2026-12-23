@@ -1,4 +1,5 @@
 export type SpeciesId =
+  | "veilglass" | "petalwing" | "helixplume" | "frillspine" | "chitinback" | "crownspike" | "orbitlure" | "discveil"
   | "blueTang" | "clownfish" | "yellowTang" | "moorish" | "butterfly" | "gramma"
   | "neon"
   | "guppy"
@@ -49,7 +50,8 @@ export const DEFAULT_VEGETATION: Record<VegetationKind, number> = {
 export interface SpeciesDefinition {
   id: SpeciesId;
   name: string;
-  scientificName: string;
+  scientificName?: string;
+  adultSize?: string;
   description: string;
   length: number;
   height: number;
@@ -71,7 +73,7 @@ export interface AquariumSettings {
   habitatSeed: number;
   fishSeed: number;
   clearances: number[][];
-  alternateStock?: Record<SpeciesId, number>;
+  alternateStock?: Partial<Record<SpeciesId, number>>;
   stock: Record<SpeciesId, number>;
   cinematic: boolean;
   curiosity: boolean;
@@ -126,6 +128,7 @@ export const DEFAULT_SETTINGS: AquariumSettings = {
   fishSeed: 0,
   clearances: [],
   stock: {
+    veilglass: 0, petalwing: 0, helixplume: 0, frillspine: 0, chitinback: 0, crownspike: 0, orbitlure: 0, discveil: 0,
     blueTang: 0, clownfish: 0, yellowTang: 0, moorish: 0, butterfly: 0, gramma: 0,
     neon: 5,
     guppy: 3,

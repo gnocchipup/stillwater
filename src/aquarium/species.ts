@@ -3,6 +3,62 @@ import type { AquariumSettings, SpeciesDefinition, SpeciesId } from "./types";
 
 export const SPECIES: SpeciesDefinition[] = [
   {
+    id: "veilglass", name: "Veilglass Runner", adultSize: "28–35 cm", description: "Pink and green light traces the organs beneath its glassy scales.",
+    length: 1.14, height: 0.30, depth: 0.21, defaultCount: 8, maxCount: 40,
+    cruiseSpeed: 0.88, minSpeed: .06, maxSpeed: 1.85, turnRate: 2.6,
+    preferredDepth: [-1, 2.8], sizeVariation: .13, tailStyle: "fork",
+    behaviourWeights: { explore: 28, depth: 16, hover: 7, turn: 12, dart: 18, plant: 12 },
+  },
+  {
+    id: "petalwing", name: "Petalwing Drifter", adultSize: "24–38 cm", description: "Broad petal fins catch the currents beneath floating gardens.",
+    length: 1.21, height: 0.29, depth: 0.22, defaultCount: 5, maxCount: 40,
+    cruiseSpeed: 0.32, minSpeed: .06, maxSpeed: 0.67, turnRate: 1.65,
+    preferredDepth: [0.4, 3.4], sizeVariation: .13, tailStyle: "veil",
+    behaviourWeights: { explore: 28, depth: 16, hover: 23, turn: 12, dart: 4, plant: 12 },
+  },
+  {
+    id: "helixplume", name: "Helixplume Swimmer", adultSize: "30–48 cm", description: "Ribbon fins spiral along its sides as it cruises between kelp blades.",
+    length: 1.48, height: 0.33, depth: 0.27, defaultCount: 5, maxCount: 40,
+    cruiseSpeed: 0.55, minSpeed: .06, maxSpeed: 1.16, turnRate: 1.65,
+    preferredDepth: [-2, 2], sizeVariation: .13, tailStyle: "fork",
+    behaviourWeights: { explore: 28, depth: 16, hover: 7, turn: 12, dart: 4, plant: 12 },
+  },
+  {
+    id: "frillspine", name: "Frillspine Gnasher", adultSize: "32–45 cm", description: "Fanged vent hunter with electric field sensors along its frills.",
+    length: 1.45, height: 0.43, depth: 0.26, defaultCount: 4, maxCount: 40,
+    cruiseSpeed: 0.72, minSpeed: .06, maxSpeed: 1.51, turnRate: 2.6,
+    preferredDepth: [-2.6, 1.5], sizeVariation: .13, tailStyle: "fork",
+    behaviourWeights: { explore: 28, depth: 16, hover: 7, turn: 12, dart: 18, plant: 12 },
+  },
+  {
+    id: "chitinback", name: "Chitinback Forager", adultSize: "25–40 cm", description: "Overlapping plates protect this filter feeder as it sifts the silt.",
+    length: 1.23, height: 0.42, depth: 0.22, defaultCount: 7, maxCount: 40,
+    cruiseSpeed: 0.4, minSpeed: .06, maxSpeed: 0.84, turnRate: 1.65,
+    preferredDepth: [-3.6, -1.9], sizeVariation: .13, tailStyle: "fork",
+    behaviourWeights: { explore: 28, depth: 16, hover: 23, turn: 12, dart: 4, graze: 32 },
+  },
+  {
+    id: "crownspike", name: "Crownspike Navigator", adultSize: "40–62 cm", description: "A crown of sensory spines maps the ridges above the vents.",
+    length: 1.89, height: 0.45, depth: 0.34, defaultCount: 3, maxCount: 40,
+    cruiseSpeed: 0.59, minSpeed: .06, maxSpeed: 1.24, turnRate: 1.65,
+    preferredDepth: [-2, 2.6], sizeVariation: .13, tailStyle: "fork",
+    behaviourWeights: { explore: 28, depth: 16, hover: 7, turn: 12, dart: 4, plant: 12 },
+  },
+  {
+    id: "orbitlure", name: "Orbitlure Lanternfish", adultSize: "18–26 cm", description: "A pulsing golden lure draws prey through the twilight zone.",
+    length: 0.86, height: 0.24, depth: 0.15, defaultCount: 10, maxCount: 40,
+    cruiseSpeed: 0.46, minSpeed: .06, maxSpeed: 0.97, turnRate: 1.65,
+    preferredDepth: [-1.8, 1.8], sizeVariation: .13, tailStyle: "fork",
+    behaviourWeights: { explore: 28, depth: 16, hover: 23, turn: 12, dart: 4, plant: 12 },
+  },
+  {
+    id: "discveil", name: "Discveil Courier", adultSize: "22–34 cm", description: "Flexible disc fins carry it silently through flooded caverns.",
+    length: 1.1, height: 0.22, depth: 0.20, defaultCount: 7, maxCount: 40,
+    cruiseSpeed: 0.91, minSpeed: .06, maxSpeed: 1.91, turnRate: 2.6,
+    preferredDepth: [-2.7, 2.6], sizeVariation: .13, tailStyle: "fork",
+    behaviourWeights: { explore: 28, depth: 16, hover: 7, turn: 12, dart: 18, plant: 12 },
+  },
+  {
     id: "neon",
     name: "Neon Tetra",
     scientificName: "Paracheirodon innesi",
@@ -197,17 +253,26 @@ export const MAX_TOTAL_FISH = 180;
 
 const marineSpecies = new Set<SpeciesId>(["blueTang", "clownfish", "yellowTang", "moorish", "butterfly", "gramma"]);
 
+const alienHomes: Partial<Record<SpeciesId, Preset>> = {
+  veilglass: "bloom", petalwing: "bloom", helixplume: "bloom",
+  frillspine: "vents", chitinback: "vents", crownspike: "vents",
+  orbitlure: "twilight", discveil: "twilight",
+};
+
 export function availableSpecies(preset: Preset) {
-  return SPECIES.filter(({ id }) => marineSpecies.has(id) === presets[preset].marine);
+  const profile = presets[preset];
+  return SPECIES.filter(({ id }) => "alien" in profile ? alienHomes[id] === preset
+    : !alienHomes[id] && marineSpecies.has(id) === profile.marine);
 }
 
-export function stockForWater(marine: boolean, saved?: Partial<AquariumSettings["stock"]>) {
+export function stockForWater(preset: Preset, saved?: Partial<AquariumSettings["stock"]>) {
+  const allowed = new Set(availableSpecies(preset).map(s => s.id));
   const stock = {} as AquariumSettings["stock"];
   let remaining = MAX_TOTAL_FISH;
   for (const { id, defaultCount, maxCount } of SPECIES) {
     const value = saved?.[id];
     const count = typeof value === "number" && Number.isInteger(value) && value >= 0 ? value : defaultCount;
-    stock[id] = marineSpecies.has(id) === marine ? Math.min(count, maxCount, remaining) : 0;
+    stock[id] = allowed.has(id) ? Math.min(count, maxCount, remaining) : 0;
     remaining -= stock[id];
   }
   return stock;
@@ -215,12 +280,10 @@ export function stockForWater(marine: boolean, saved?: Partial<AquariumSettings[
 
 export function selectHabitat(settings: AquariumSettings, preset: Preset): Partial<AquariumSettings> {
   const profile = presets[preset];
-  const changeWater = profile.marine !== presets[settings.preset].marine;
+  const alternateStock = { ...settings.alternateStock };
+  for (const { id } of availableSpecies(settings.preset)) alternateStock[id] = settings.stock[id];
   return {
     preset, vegetation: { ...profile.planting },
-    ...(changeWater ? {
-      stock: stockForWater(profile.marine, settings.alternateStock),
-      alternateStock: settings.stock,
-    } : {}),
+    stock: stockForWater(preset, alternateStock), alternateStock,
   };
 }

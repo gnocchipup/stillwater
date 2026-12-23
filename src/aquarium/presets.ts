@@ -5,6 +5,12 @@ function planting(vallisneria: number, carpet: number, rosettes: number, stems: 
 }
 
 export const presets = {
+  bloom: { alien: true, marine: false, name: "Luminous gardens", planting: planting(.92,.24,.55,.66,.35,.1), relief: .58, rock: .52, wood: .12,
+    fog: 0x073e4b, sun: 0xc5ffef, tint: [.48,1.24,1.38] },
+  vents: { alien: true, marine: true, name: "Ember vents", planting: planting(0,0,0,0,0,0), relief: 1.48, rock: 1.58, wood: 0,
+    fog: 0x26182f, sun: 0xffad80, tint: [1.12,.52,.81] },
+  twilight: { alien: true, marine: true, name: "Twilight caverns", planting: planting(0,0,0,0,0,0), relief: 1.12, rock: 1.25, wood: 0,
+    fog: 0x081338, sun: 0x959fff, tint: [.32,.47,1.39] },
   stillwater: { marine: false, name: "Stillwater", planting: DEFAULT_VEGETATION, relief: 1, rock: 1, wood: 1,
     fog: 0x104956, sun: 0xe4fff2, tint: [1, 1, 1] },
   blackwater: { marine: false, name: "Amazonian blackwater", planting: planting(.15, .05, .3, .2, .25, .4), relief: .76, rock: .68, wood: 1.32,

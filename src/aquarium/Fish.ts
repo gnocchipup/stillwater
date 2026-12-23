@@ -35,6 +35,7 @@ const FISH_SCALE = 1.3;
 
 /** Tail-beat tempo per species (larger, calmer fish beat more slowly). */
 const BEAT: Record<SpeciesId, number> = {
+  veilglass: 1.24, petalwing: 0.68, helixplume: 0.91, frillspine: 1.08, chitinback: 0.76, crownspike: 0.95, orbitlure: 0.82, discveil: 1.27,
   blueTang: .92, clownfish: .92, yellowTang: .92, moorish: .92, butterfly: .92, gramma: .92,
   neon: 1, guppy: 1, betta: 0.72, angelfish: 0.6, goldfish: 0.7, danio: 1.2, corydoras: 0.85,
 };
@@ -149,6 +150,10 @@ export class Fish {
     this.uniforms = createFishUniforms(this.definition.length, FIN_FLUTTER[species], this.bendPhase, species, paintSeed);
     this.bodyMaterial = createBodyMaterial(textures, this.uniforms, 0.9 + paint() * 0.16);
     this.finMaterial = createFinMaterial(textures, this.uniforms);
+    if (species === "veilglass") {
+      this.bodyMaterial.transparent = true;
+      this.bodyMaterial.opacity = .74;
+    }
 
     const body = new THREE.Mesh(geometry.body, this.bodyMaterial);
     body.renderOrder = 2;
@@ -630,6 +635,9 @@ export class Fish {
     u.uAmp.value = (0.04 + speedRatio * 0.075) * (0.55 + effort * 1.2) * (this.reducedMotion ? 0.7 : 1);
     u.uTurn.value = this.turnBend;
     u.uTime.value += dt;
+    if (this.species === "orbitlure") {
+      this.finMaterial.emissiveIntensity = .8 + .52 * Math.sin(u.uTime.value * 2.4 + this.slot);
+    }
     u.uBreath.value += dt * (4.3 + 1.6 * BEAT[this.species] + 2.1 * speedRatio) * (this.reducedMotion ? 0.55 : 1);
     u.uFlapPhase.value += dt * (this.speed < 0.15 ? 7 : 4 + speedRatio * 3);
     u.uFlapAmp.value = (this.speed < 0.15 ? 0.05 : 0.026 + speedRatio * 0.012) * (this.reducedMotion ? 0.6 : 1);

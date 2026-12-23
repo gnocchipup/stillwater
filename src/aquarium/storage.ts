@@ -29,16 +29,16 @@ export function loadSettings(): AquariumSettings {
     }
     if (["auto", "high", "balanced", "eco"].includes(data.quality)) settings.quality = data.quality;
     if (["low", "standard"].includes(data.dofQuality)) settings.dofQuality = data.dofQuality;
-    const marine = presets[settings.preset].marine;
-    settings.stock = stockForWater(marine, data.stock);
+    settings.stock = stockForWater(settings.preset, data.stock);
     // Keep previously mixed species available in their own water type.
-    const other = stockForWater(!marine, data.alternateStock);
+    const other: AquariumSettings["stock"] = { ...DEFAULT_SETTINGS.stock };
+    settings.alternateStock = {};
     for (const id of Object.keys(other) as Array<keyof typeof other>) {
       if (!settings.stock[id] && data.stock?.[id] > 0 && !data.alternateStock?.[id]) {
-        other[id] = data.stock[id];
-      }
+        settings.alternateStock[id] = data.stock[id];
+      } else if (Number.isInteger(data.alternateStock?.[id])) settings.alternateStock[id] = data.alternateStock[id];
     }
-    settings.alternateStock = stockForWater(!marine, other);
+    // Missing entries use each species’ default count when first selected.
     for (const kind of VEGETATION_KINDS) {
       const density = data.vegetation?.[kind];
       if (Number.isFinite(density) && density >= 0 && density <= 1) settings.vegetation[kind] = density;

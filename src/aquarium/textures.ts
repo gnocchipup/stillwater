@@ -507,7 +507,44 @@ function reefPaint(id: SpeciesId, colour: string): SpeciesPaint {
   };
 }
 
+function alienPaint(id: SpeciesId, colour: string, trim: string): SpeciesPaint {
+  const base = hex(colour), edge = hex(trim), lime = hex("#67ff96");
+  const paint = reefPaint(id, colour);
+  paint.look.emissiveIntensity = .92;
+  paint.body = () => (p,u,y) => {
+    setC(p,base);
+    blend(p,[.05,.07,.23],.55*Math.abs(y));
+    const wave = .24*Math.sin(8*u);
+    let mark = Math.hypot(Math.sin(32*u), (y-wave)*4) < .46;
+    let pigment = edge;
+    if (id === "veilglass") {
+      if (y < 0) pigment = lime;
+      mark = Math.abs(y-.29*Math.sin(6*u)) < .082 || Math.hypot((u-.56)*6,Math.abs(y)-.24)<.22;
+    } else if (id === "chitinback") {
+      mark = Math.cos(39*u+2*y*y-1.6*y) > .9;
+    } else if (id === "petalwing" || id === "helixplume") {
+      mark = Math.abs(y-wave) < .09;
+    }
+    if (mark) setC(p,pigment);
+    glow(p,mark ? pigment : base,mark ? 1 : .22);
+  };
+  paint.fin = () => (k,u,v,o) => {
+    const light = (id === "orbitlure" && k===3) || (id === "discveil" && Math.hypot(Math.sin(v*16),6*(u-.72))<.34);
+    mixO(o,base,edge,light ? 1 : .2+.78*u**4);
+    o.a = light ? 1 : .44+.44*u;
+  };
+  return paint;
+}
+
 const DEFS: Record<SpeciesId, SpeciesPaint> = {
+  veilglass: alienPaint("veilglass", "#89dfff", "#ff53cb"),
+  petalwing: alienPaint("petalwing", "#b29bff", "#ff909c"),
+  helixplume: alienPaint("helixplume", "#168ab4", "#eaff72"),
+  frillspine: alienPaint("frillspine", "#304992", "#ff873c"),
+  chitinback: alienPaint("chitinback", "#9e658e", "#ffcca7"),
+  crownspike: alienPaint("crownspike", "#2545a1", "#ffbe60"),
+  orbitlure: alienPaint("orbitlure", "#523799", "#ffd046"),
+  discveil: alienPaint("discveil", "#548ad2", "#ffcb75"),
   blueTang: reefPaint("blueTang", "#2453fa"),
   clownfish: reefPaint("clownfish", "#ff6915"),
   yellowTang: reefPaint("yellowTang", "#ffdc22"),
@@ -566,6 +603,14 @@ const DEFS: Record<SpeciesId, SpeciesPaint> = {
 };
 
 export const VARIANT_COUNT: Record<SpeciesId, number> = {
+  veilglass: 1,
+  petalwing: 1,
+  helixplume: 1,
+  frillspine: 1,
+  chitinback: 1,
+  crownspike: 1,
+  orbitlure: 1,
+  discveil: 1,
   blueTang: 1, clownfish: 1, yellowTang: 1, moorish: 1, butterfly: 1, gramma: 1,
   neon: DEFS.neon.variants, guppy: DEFS.guppy.variants, betta: DEFS.betta.variants,
   angelfish: DEFS.angelfish.variants, goldfish: DEFS.goldfish.variants,

@@ -69,7 +69,34 @@ try {
     saveSettings(settings);
     settings = loadSettings();
   }
+  for (const [preset, count] of [["bloom",3],["vents",3],["twilight",2]]) {
+    settings = { ...settings, ...selectHabitat(settings, preset) };
+    const species = availableSpecies(preset);
+    assert.equal(species.length, count);
+    assert.equal(totalFish(settings), species.reduce((sum,s) => sum+s.defaultCount,0));
+    settings.stock[species[0].id] = 0;
+    saveSettings(settings);
+    settings = loadSettings();
+  }
+  for (const preset of ["bloom","vents","twilight","reef","river"]) {
+    settings = { ...settings, ...selectHabitat(settings, preset) };
+    if (preset === "reef") assert.equal(settings.stock.clownfish,4);
+    else if (preset === "river") assert.equal(settings.stock.neon,12);
+    else assert.equal(settings.stock[availableSpecies(preset)[0].id],0);
+  }
   delete globalThis.localStorage;
+  const { Group } = await import("three");
+  const { buildColonies } = await load("colonies");
+  for (const preset of ["bloom","vents","twilight"]) {
+    const group = new Group();
+    buildColonies(group, {}, 42, preset, []);
+    assert.ok(group.children.length > 0);
+    for (const mesh of group.children) {
+      assert.ok(mesh.count > 0 && mesh.count <= mesh.instanceMatrix.count);
+      mesh.computeBoundingSphere();
+      assert.ok(Number.isFinite(mesh.boundingSphere.radius));
+    }
+  }
   assert.equal(TANK.frontZ - TANK.backZ, 72);
   console.log("Habitat switching and stock migration passed");
   const { getFishGeometry } = await load("fishGeometry");

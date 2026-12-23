@@ -66,7 +66,59 @@ function reefAnatomy(h: number, round = false, streamer = false, pointed = false
   };
 }
 
+function alienAnatomy(id: SpeciesId, h: number): Anatomy {
+  const a = reefAnatomy(h);
+  const [tail, dorsal, anal] = a.fins;
+  if (id === "petalwing" || id === "discveil") {
+    const petals = id === "petalwing";
+    dorsal.tip = petals ? [[.2,.16],[-.08,.36],[-.39,.32],[-.53,.17],[-.4,.08]]
+      : [[.21,.12],[.04,.28],[-.26,.33],[-.44,.25],[-.42,.06]];
+    anal.tip = dorsal.tip.map(([x,y]) => [x,-y]);
+    dorsal.ruffle = anal.ruffle = petals ? .065 : .012;
+    if (petals) {
+      tail.tip = [[-.81,.27],[-.73,.11],[-.83,0],[-.73,-.11],[-.81,-.27]];
+      tail.ruffle = .07;
+    }
+  } else if (id === "helixplume") {
+    for (const sign of [-1,1]) {
+      const ribbon: FinSpec = { kind:"pectoral", paired:true, spread:.026, rays:40, base:[], tip:[] };
+      for (let i=0;i<=32;i++) {
+        const x = .34-i/32, y = sign*.205*Math.sin(i*Math.PI/16);
+        ribbon.base.push([x,y-.026]);
+        ribbon.tip.push([x,y+.026]);
+      }
+      a.fins.push(ribbon);
+    }
+  } else if (id === "orbitlure") {
+    // A curved filament and a rounded terminal bulb.
+    for (let i=0;i<10;i++) {
+      const point = (j:number, offset:number): P2 => [.31+.38*j/10, .1+.23*Math.sin(j*Math.PI/10)+offset];
+      a.fins.push({kind:"barbel", base:[point(i,0),point(i,.014)], tip:[point(i+1,0),point(i+1,.014)]});
+    }
+    a.fins.push({kind:"barbel",base:[[.69,.15],[.69,.05]],tip:[[.69,.15],[.745,.1],[.69,.05]]},
+      {kind:"barbel",base:[[.69,.15],[.69,.05]],tip:[[.69,.15],[.635,.1],[.69,.05]]});
+  } else if (id !== "veilglass") {
+    const crown = id === "crownspike", plated = id === "chitinback";
+    for (let i=0;i<6;i++) {
+      const x = (crown ? .39 : .29)-i*.115, y = (plated ? .23 : .38)-i*.023;
+      a.fins.push({kind:"dorsal",snap:"top",linear:true,base:[[x,0],[x-.11,0]],
+        tip:[[x-.04,y*.63],[x-(crown?.27:.14),y],[x-.12,y*.54]]});
+    }
+    a.fins.push({kind:"barbel",paired:true,spread:.07,base:[[.45,-.025],[.42,-.04]],
+      tip:[[.54,-.16],[.53,-.16]],bow:.025});
+  }
+  return a;
+}
+
 const ANATOMY: Record<SpeciesId, Anatomy> = {
+  veilglass: alienAnatomy("veilglass", 0.13),
+  petalwing: alienAnatomy("petalwing", 0.12),
+  helixplume: alienAnatomy("helixplume", 0.11),
+  frillspine: alienAnatomy("frillspine", 0.15),
+  chitinback: alienAnatomy("chitinback", 0.17),
+  crownspike: alienAnatomy("crownspike", 0.12),
+  orbitlure: alienAnatomy("orbitlure", 0.14),
+  discveil: alienAnatomy("discveil", 0.1),
   blueTang: reefAnatomy(.217),
   clownfish: reefAnatomy(.2, true),
   yellowTang: reefAnatomy(.29, false, false, true),
@@ -208,6 +260,14 @@ const ANATOMY: Record<SpeciesId, Anatomy> = {
 
 /** Fin-flutter amplitude per species (long veil fins ripple more). */
 export const FIN_FLUTTER: Record<SpeciesId, number> = {
+  veilglass: .012,
+  petalwing: .04,
+  helixplume: .012,
+  frillspine: .012,
+  chitinback: .012,
+  crownspike: .012,
+  orbitlure: .012,
+  discveil: .012,
   blueTang: .018, clownfish: .018, yellowTang: .018, moorish: .027, butterfly: .018, gramma: .018,
   neon: 0.012, guppy: 0.03, betta: 0.06, angelfish: 0.03, goldfish: 0.05, danio: 0.012, corydoras: 0.01,
 };

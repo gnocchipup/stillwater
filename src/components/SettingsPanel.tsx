@@ -1,4 +1,8 @@
 import { presets, type Preset } from "../aquarium/presets";
+
+function waterLabel(profile: typeof presets[Preset]) {
+  return "alien" in profile ? "Alien worlds" : profile.marine ? "Saltwater" : "Freshwater";
+}
 import { useState } from "react";
 import {
   AudioLines,
@@ -42,6 +46,7 @@ interface SettingsPanelProps {
 
 
 const speciesColors: Record<SpeciesId, string> = {
+  veilglass: "#89dfff", petalwing: "#b29bff", helixplume: "#168ab4", frillspine: "#304992", chitinback: "#9e658e", crownspike: "#2545a1", orbitlure: "#523799", discveil: "#548ad2",
   blueTang: "#2453fa", clownfish: "#ff6915", yellowTang: "#ffdc22", moorish: "#fff6cf", butterfly: "#e49332", gramma: "#9f43db",
   neon: "linear-gradient(135deg, #5be4eb 0 42%, #ec5570 44% 68%, #61777b 70%)",
   guppy: "linear-gradient(135deg, #e8bd4c, #4ea9a0 52%, #df7545)",
@@ -191,7 +196,7 @@ export default function SettingsPanel({
               <div><strong>{count}</strong><span>fish in the aquarium</span></div>
               <span className={`stock-status ${count > 34 ? "busy" : ""}`}>{count === 0 ? "Empty" : count > 34 ? "Lively" : "Balanced"}</span>
             </div>
-            <p className="section-intro">{presets[settings.preset].marine ? "Saltwater" : "Freshwater"} fish for {presets[settings.preset].name}. Switch water types in Habitat to see the other species.</p>
+            <p className="section-intro">Fish for {presets[settings.preset].name}. Switch habitats to discover other species.</p>
             <div className="species-list">
               {availableSpecies(settings.preset).map((species) => {
                 const value = settings.stock[species.id];
@@ -202,7 +207,7 @@ export default function SettingsPanel({
                       <span className="species-swatch" style={{ background: speciesColors[species.id] }} />
                       <div className="species-name">
                         <strong>{species.name}</strong>
-                        <em>{species.scientificName}</em>
+                        <em>{species.scientificName ?? species.adultSize}</em>
                       </div>
                       <Toggle checked={value > 0} onChange={() => updateStock(species.id, value > 0 ? 0 : species.defaultCount)} label={`${value > 0 ? "Disable" : "Enable"} ${species.name}`} />
                     </div>
@@ -222,7 +227,7 @@ export default function SettingsPanel({
             <button
               type="button"
               className="text-button restore-button"
-              onClick={() => update({ stock: stockForWater(presets[settings.preset].marine) })}
+              onClick={() => update({ stock: stockForWater(settings.preset) })}
               tabIndex={open ? 0 : -1}
             >
               <RotateCcw size={13} /> Restore balanced selection <ChevronRight size={13} />
@@ -239,9 +244,9 @@ export default function SettingsPanel({
                 const preset = event.target.value as Preset;
                 update(selectHabitat(settings, preset));
               }}>
-                {[false, true].map(marine => (
-                  <optgroup key={String(marine)} label={marine ? "Saltwater" : "Freshwater"}>
-                    {Object.entries(presets).filter(([, profile]) => profile.marine === marine)
+                {["Freshwater", "Saltwater", "Alien worlds"].map(label => (
+                  <optgroup key={label} label={label}>
+                    {Object.entries(presets).filter(([, profile]) => waterLabel(profile) === label)
                       .map(([id, profile]) => <option key={id} value={id}>{profile.name}</option>)}
                   </optgroup>
                 ))}
